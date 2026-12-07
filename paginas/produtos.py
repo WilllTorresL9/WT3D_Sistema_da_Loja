@@ -23,9 +23,6 @@ produtos = banco.ler("produtos")
 imagens = banco.imagens_por_codigo()
 
 
-MAX_FILAMENTOS = 4      # AMS Lite da A1 Combo: até 4 cores
-
-
 def _indice(lista, valor, padrao=0):
     """Posição de um valor numa lista (para deixar a opção certa selecionada)."""
     return lista.index(valor) if valor in lista else padrao
@@ -71,9 +68,10 @@ def formulario(prefixo, atual=None):
             codigos_fil = list(opcoes_fil.values())
 
             qtd_fil = st.number_input(
-                "Quantidade de filamentos (cores) na peça", min_value=1, max_value=MAX_FILAMENTOS, step=1,
-                value=min(max(len(atuais), 1), MAX_FILAMENTOS), key=chave("qtdfil"),
-                help="A A1 Combo imprime até 4 cores com o AMS Lite. Informe um filamento por cor usada.")
+                "Quantidade de filamentos (cores) na peça", min_value=1, step=1,
+                value=max(len(atuais), 1), key=chave("qtdfil"),
+                help="Sem limite: informe um filamento por cor usada, inclusive os que você troca "
+                     "no AMS durante a impressão.")
             filamentos = []
             for i in range(int(qtd_fil)):
                 f_atual = atuais[i] if i < len(atuais) else {"filamento_codigo": "", "gramas": 0.0}
