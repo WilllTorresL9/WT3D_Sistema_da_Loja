@@ -367,7 +367,8 @@ def tabela_filamentos():
     mov = ler("mov_filamentos")
     gramas_sinal = mov["gramas"].where(mov["tipo"] == "Entrada", -mov["gramas"])
     saldo = gramas_sinal.groupby(mov["codigo"]).sum()
-    filamentos["saldo_g"] = filamentos["codigo"].map(saldo).fillna(0.0)
+    # pd.to_numeric garante número mesmo com a tabela vazia (versões novas do pandas)
+    filamentos["saldo_g"] = pd.to_numeric(filamentos["codigo"].map(saldo), errors="coerce").fillna(0.0)
 
     # Consumo previsto pelas ordens abertas (gramas × quantidade × (1 + perda))
     perda = carregar_config()["perda_pct"] / 100
@@ -377,7 +378,7 @@ def tabela_filamentos():
     uso = abertas.merge(produtos, on="codigo", how="left")
     uso["gramas"] = uso["quantidade"] * uso["filamento_g"].fillna(0) * (1 + perda)
     na_fila = uso.groupby("filamento_codigo")["gramas"].sum()
-    filamentos["na_fila_g"] = filamentos["codigo"].map(na_fila).fillna(0.0)
+    filamentos["na_fila_g"] = pd.to_numeric(filamentos["codigo"].map(na_fila), errors="coerce").fillna(0.0)
 
     filamentos["situacao"] = np.select(
         [filamentos["saldo_g"] <= 0,
@@ -421,13 +422,13 @@ def tabela_estoque():
     mov = ler("movimentacoes")
     qtd_com_sinal = mov["quantidade"].where(mov["tipo"] == "Entrada", -mov["quantidade"])
     saldo = qtd_com_sinal.groupby(mov["codigo"]).sum()
-    produtos["saldo"] = produtos["codigo"].map(saldo).fillna(0).astype(int)
+    produtos["saldo"] = pd.to_numeric(produtos["codigo"].map(saldo), errors="coerce").fillna(0).astype(int)
 
     # Quanto de cada produto já está planejado/imprimindo
     producao = ler("producao")
     abertas = producao[producao["status"].isin(STATUS_ABERTOS)]
     em_producao = abertas.groupby("codigo")["quantidade"].sum()
-    produtos["em_producao"] = produtos["codigo"].map(em_producao).fillna(0).astype(int)
+    produtos["em_producao"] = pd.to_numeric(produtos["codigo"].map(em_producao), errors="coerce").fillna(0).astype(int)
 
     produtos["situacao"] = np.select(
         [produtos["saldo"] <= 0, produtos["saldo"] < produtos["estoque_minimo"]],
