@@ -217,5 +217,4 @@ Sem emojis; ícones discretos só no menu. Para trocar um logo, substitua o arqu
 
 ## 11. Próximos passos
 
-- Ideias: usuários com senhas individuais, pedidos/vendas por cliente (com baixa de estoque e faturamento), produtos multicor
-  com mais de um filamento, cálculo de projeto e modelagem por hora, pedido mínimo e desconto por lote.
+- Ideias: usuários com senhas individuais, pedidos/vendas por cliente (com baixa de estoque e faturamento), cálculo de projeto e modelagem por hora, pedido mínimo e desconto por lote.
