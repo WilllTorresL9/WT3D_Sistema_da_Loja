@@ -1,0 +1,213 @@
+# WT3D — Sistema da Loja · Versão 1.0 (lançamento oficial · 07/12/2026)
+
+> Pacote v05 = **Versão 1.0** do sistema: identidade visual oficial (paleta, fonte Outfit e logo),
+> tela de acesso com senha e catálogo do site. Seção 10: o que falta para colocar em funcionamento.
+
+Sistema interno da WT3D: produtos com precificação, estoque de produtos e de filamentos,
+clientes, plano de produção com cronograma, configurações de custos e plataformas de venda e
+**catálogo do site** (produtos e preços que aparecem na loja virtual).
+Tecnologia: Streamlit + GitHub + Google Sheets.
+
+---
+
+## 1. O que o sistema faz
+
+| Menu | Página | O que tem |
+|---|---|---|
+| Operação | **Início** | Indicadores da loja, estoque em alerta, filamentos em alerta e próximas impressões. |
+| Operação | **Plano de Produção** | Cronograma (Gantt), fila de impressão, **edição completa das ordens** (produto, cliente, quantidade, prioridade, prazo, status, observação), nova ordem com cliente, sugestões de reposição e histórico. Ao concluir: peças entram no estoque e o filamento é baixado. |
+| Cadastros | **Produtos** | Cadastro e edição com **imagem do produto** e **precificação automática** (custo item a item + preço sugerido em cada plataforma). Lista com foto, custo atual e margem real. |
+| Cadastros | **Clientes** | Nome, sobrenome, local e telefone (código automático C001…). Busca e edição. |
+| Estoque | **Produtos acabados** | Saldo, entradas e saídas, histórico. |
+| Estoque | **Filamentos** | Cadastro de filamentos (preço do rolo → preço/kg), entradas em rolos ou gramas, consumo previsto da fila, alertas e histórico. |
+| Loja virtual | **Catálogo do site** | Escolhe quais produtos aparecem no site, com nome, **categorias (filtros do site)**, preço (venda direta, outro preço ou sob consulta), descrição, detalhes, cores, foto e selos. Ao salvar, atualiza a aba `catalogo_site`, que o site lê. |
+| Sistema | **Configurações** | Parâmetros de custo, custos fixos mensais e **plataformas de venda** (taxa fixa + comissão %). |
+
+## 2. Precificação (modelo de custos WT3D)
+
+**Custo da peça**
+
+```
+C = [ g × p_g × (1 + perda)
+      + h × (kWh × tarifa + depreciação + manutenção + fixo_h)
+      + t_MO × valor_h ] × (1 + falhas)
+```
+
+| Item | De onde vem |
+|---|---|
+| g, h | Gramas e tempo de impressão do fatiador (cadastro do produto) |
+| p_g | Preço/kg do filamento escolhido no produto ÷ 1000 (ou o preço padrão das Configurações) |
+| perda, falhas | Configurações (10% e 10% inicialmente) |
+| kWh, tarifa | Configurações (0,1 kWh/h e R$ 1,00/kWh) |
+| depreciação | Preço da impressora ÷ vida útil (R$ 3.800 ÷ 4.000 h = R$ 0,95/h) |
+| manutenção | Configurações (R$ 0,50/h) |
+| fixo_h | Soma dos custos fixos mensais ÷ horas de impressão esperadas no mês |
+| t_MO, valor_h | Seu tempo de preparo + acabamento (produto) × valor da sua hora (R$ 30/h) |
+
+**Preço ("de dentro para fora")**
+
+```
+Preço = (Custo + embalagem + taxa fixa da plataforma) ÷ (1 − comissão% − outras taxas% − margem%)
+```
+
+Assim, depois de pagar as taxas da plataforma, sobra exatamente a margem escolhida.
+A Shopee cobra por faixa de preço, por isso tem uma linha por faixa em Configurações:
+o sistema mostra a faixa em que o preço calculado se encaixa.
+
+> Conferência: suporte de headset, 80 g, 4 h, 15 min, PLA R$ 100/kg, sem custos fixos → **R$ 24,75**
+> (igual ao exemplo do modelo).
+
+## 3. Arquivos
+
+```
+wt3d-sistema/
+├── app.py                  ← arquivo principal (senha de acesso, logo, menu em seções, versão)
+├── banco.py                ← leitura e gravação dos dados (Google Sheets ou modo teste)
+├── precificacao.py         ← fórmulas de custo e preço
+├── interface.py            ← visual: estilo da marca, cabeçalhos e o gráfico de Gantt
+├── assets/                 ← logos oficiais (Horizontal e Ícone, Colorido e Negativo-Marinho)
+├── static/                 ← fonte Outfit (arquivo da fonte + licença OFL)
+├── paginas/
+│   ├── inicio.py
+│   ├── producao.py
+│   ├── produtos.py
+│   ├── clientes.py
+│   ├── estoque.py
+│   ├── filamentos.py
+│   ├── site.py             ← Catálogo do site (novo na v04)
+│   └── configuracoes.py
+├── requirements.txt
+├── .gitignore
+└── .streamlit/
+    ├── config.toml          ← tema oficial: paleta WT3D, fonte Outfit, menu em azul-marinho
+    └── secrets.toml.exemplo ← modelo da credencial do Google e da senha de acesso
+```
+
+Abas da planilha (criadas sozinhas): `produtos`, `movimentacoes`, `producao`, `imagens`, `filamentos`,
+`mov_filamentos`, `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
+
+**Imagens:** são reduzidas para uma miniatura leve e guardadas na aba `imagens`. Não precisa de
+Google Drive nem de configuração extra, e as imagens não se perdem quando o Streamlit Cloud reinicia.
+
+## 4. Testar no computador (modo teste — sem Google Sheets)
+
+1. Descompacte a pasta `wt3d-sistema` dentro da pasta `WT3D` do computador.
+2. Abra o terminal dentro da pasta e instale as bibliotecas:
+   ```
+   pip install -r requirements.txt
+   ```
+3. Rode o sistema:
+   ```
+   streamlit run app.py
+   ```
+4. No menu lateral aparece o aviso **Modo teste** — os dados ficam na pasta `dados`.
+
+## 5. Ligar no Google Sheets
+
+1. Crie uma planilha vazia chamada **WT3D - Sistema da Loja**.
+2. Compartilhe a planilha com o e-mail da conta de serviço (`...@....iam.gserviceaccount.com`) como **Editor**.
+3. Na pasta `.streamlit`, copie `secrets.toml.exemplo`, renomeie para `secrets.toml` e preencha
+   (`planilha_id`, dados da conta de serviço e `senha_acesso`).
+4. Rode de novo `streamlit run app.py` — o aviso de modo teste some.
+
+## 6. Publicar (GitHub + Streamlit Cloud)
+
+1. Crie o repositório **wt3d-sistema** no GitHub (privado) e envie os arquivos.
+2. No Streamlit Cloud: **Create app** → repositório → arquivo principal `app.py`.
+3. Em **Advanced settings › Secrets**, cole o conteúdo do `secrets.toml`.
+4. Com `senha_acesso` preenchida nos Secrets, o sistema abre na **tela de acesso** e só entra com a senha.
+   Para mais segurança, deixe também o app **privado** em *Settings › Sharing*, se a sua conta permitir.
+
+## 7. Catálogo do site (loja virtual)
+
+O site da WT3D (Netlify) não tem preços escritos nele: ele lê a aba **`catalogo_site`** da planilha.
+
+- **`site`** — configuração de cada produto na loja virtual (uso interno).
+- **`catalogo_site`** — catálogo público, gerado sozinho pelo sistema. **Não edite à mão.**
+
+Ele é atualizado quando você salva em **Catálogo do site**, quando salva um produto em **Produtos**
+(o preço de venda direta pode ter mudado) e no botão **Atualizar catálogo agora**.
+
+Entram no catálogo só os produtos **ativos** e com **Mostrar este produto no site** ligado.
+Preço: *Preço de venda direta* (do cadastro), *Outro preço* (só para o site) ou *Sob consulta*.
+Foto: se o campo "Foto em alta" ficar vazio, vai a miniatura cadastrada em Produtos.
+
+**Ligar ao site (uma vez):** na planilha, *Arquivo > Compartilhar > Publicar na Web* → aba
+**catalogo_site** → formato **.csv** → *Publicar*. Cole o link no `js/config.js` do site
+(`planilhaCSV`) e publique o site no Netlify de novo. Publique **somente** essa aba.
+
+As categorias do site ficam em `CATEGORIAS_SITE`, no `banco.py`. No cadastro também dá para digitar
+uma categoria nova — ela vira filtro no site sozinha.
+
+## 8. Roteiro de teste
+
+1. **Configurações › Custos de produção:** confira os valores do modelo e clique em *Salvar parâmetros*.
+   Em *Custos fixos mensais*, zere tudo (para comparar com o exemplo) e salve.
+2. **Filamentos › Cadastrar:** PLA, cor Preto, rolo de R$ 100,00 com 1.000 g, estoque inicial 1 rolo.
+   Na aba *Saldo* devem aparecer 1,00 kg e R$ 100,00/kg.
+3. **Clientes:** cadastre "Maria Souza". Teste um telefone incompleto (o sistema deve recusar).
+4. **Produtos › Cadastrar:** "Suporte de headset", filamento F001, 80 g, 4 h, 15 min.
+   A composição deve somar **R$ 24,75**; a Shopee deve sugerir **R$ 62,50** (margem 30%, embalagem R$ 2,00).
+   Anexe uma foto e salve.
+5. **Produtos › Editar:** mude a margem para 50% → preço de venda direta R$ 53,50. Salve.
+   Veja a foto e a margem real em *Lista de produtos*.
+6. **Plano de Produção › Nova ordem:** 3 peças para Maria Souza.
+7. **Fila de produção › Editar ordem:** mude para 5 peças, prioridade Alta, escreva uma observação, salve.
+   Depois mude o status para **Concluído** e salve.
+8. **Produtos acabados:** saldo 5. **Filamentos:** saída de 440 g (5 × 80 g × 1,10) → saldo 0,56 kg.
+9. **Configurações › Plataformas:** altere a comissão de uma faixa da Shopee, salve e veja o preço
+   mudar no cadastro do produto.
+10. **Catálogo do site:** escolha o "Suporte de headset", ligue *Mostrar este produto no site*,
+    marque a categoria *Geek*, deixe *Preço de venda direta* e salve. Na aba *Catálogo publicado*
+    ele aparece com R$ 53,50 e a foto. Tente salvar outro produto publicado sem categoria (o sistema avisa).
+11. **Produtos › Editar:** mude o preço do suporte e salve. Em *Catálogo do site*, o preço novo já aparece.
+
+## 9. Identidade visual (Versão 1.0)
+
+| Elemento | Padrão aplicado |
+|---|---|
+| Menu lateral | Azul-marinho `#0B1B3A`, logo **Horizontal Negativo-Marinho** (regra da marca: em fundo escuro, versão negativa) |
+| Menu recolhido | **Ícone Negativo-Marinho** |
+| Aba do navegador | **Ícone Colorido** |
+| Tela de acesso | Logo **Horizontal Colorido** sobre fundo branco |
+| Botões, abas e destaques | Azul WT3D `#1E6BFF` |
+| Textos | Azul-marinho `#0B1B3A` |
+| Campos e cabeçalho das tabelas | Gelo `#F4F8FF` |
+| Indicadores | Cartões brancos com filete azul à esquerda |
+| Cronograma | Azul WT3D (em impressão) e Azul claro `#5AA9FF` (planejado) |
+| Fonte | **Outfit** (incluída no sistema, não depende do Google Fonts) |
+
+Sem emojis; ícones discretos só no menu. Para trocar um logo, substitua o arquivo de mesmo nome na pasta `assets`.
+
+## 10. O que falta para colocar em funcionamento
+
+**No Google (planilha e conta de serviço)**
+1. Criar a planilha **WT3D - Sistema da Loja** no Google Drive (sugestão: dentro de `10_Sistema_e_Site`).
+2. Criar (ou reaproveitar) a conta de serviço no Google Cloud, com as APIs **Google Sheets** e **Google Drive**
+   ativadas, e baixar a chave JSON.
+3. Compartilhar a planilha com o e-mail da conta de serviço como **Editor**.
+
+**No GitHub e no Streamlit Cloud**
+4. Criar o repositório **privado** `wt3d-sistema` e enviar todo o conteúdo da pasta (inclusive `assets`,
+   `static` e `.streamlit/config.toml`). O `.gitignore` já impede o envio do `secrets.toml`.
+5. No Streamlit Cloud: **Create app** → repositório → `app.py`.
+6. Em **Secrets**, colar o `planilha_id`, os dados da chave JSON e a `senha_acesso` (senha forte).
+7. Abrir o endereço do app, entrar com a senha e conferir se o aviso "Modo teste" sumiu.
+
+**Dados iniciais (no próprio sistema)**
+8. **Configurações:** conferir os parâmetros com valores reais (tarifa da conta de luz, custos fixos do mês,
+   horas de impressão esperadas) e as taxas da Shopee na Central do Vendedor.
+9. **Filamentos:** cadastrar os rolos que você tem, com preço e estoque inicial.
+10. **Produtos:** cadastrar os produtos com gramas e tempo do Bambu Studio, foto e preço.
+11. **Catálogo do site:** marcar os produtos para publicar (nome, categorias, preço, textos e foto).
+
+**Ligar o site ao sistema**
+12. Na planilha: *Arquivo › Compartilhar › Publicar na Web* → escolher **somente a aba `catalogo_site`**
+    → formato **CSV** → Publicar. (Nunca publique a planilha inteira: as outras abas têm custos e clientes.)
+13. Copiar o link gerado e colar no site, em `js/config.js`, campo `planilhaCSV`; publicar o site de novo no Netlify.
+14. Abrir o site e conferir produtos, preços e fotos.
+
+## 11. Próximos passos
+
+- Ideias: usuários com senhas individuais, pedidos/vendas por cliente (com baixa de estoque e faturamento), produtos multicor
+  com mais de um filamento, cálculo de projeto e modelagem por hora, pedido mínimo e desconto por lote.

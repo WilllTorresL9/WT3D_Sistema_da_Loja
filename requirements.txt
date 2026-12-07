@@ -1,0 +1,9 @@
+streamlit>=1.50
+pandas
+numpy
+gspread>=6.0
+google-auth
+tzdata
+plotly>=5.20
+jinja2
+pillow

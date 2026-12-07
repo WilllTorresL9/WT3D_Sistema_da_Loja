@@ -1,0 +1,5 @@
+# NUNCA enviar a senha/credencial do Google para o GitHub
+.streamlit/secrets.toml
+# Dados do modo teste (ficam só no computador)
+dados/
+__pycache__/

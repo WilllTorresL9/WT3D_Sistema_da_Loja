@@ -1,0 +1,262 @@
+"""
+produtos.py — Página PRODUTOS.
+
+Aba 1: Cadastrar produto — dados, imagem e precificação (o custo é calculado na hora).
+Aba 2: Editar produto   — mesmo formulário, já preenchido com o produto escolhido.
+Aba 3: Lista de produtos — visão geral com foto, custo atual, preço e margem.
+
+A precificação segue o modelo de custos da WT3D (veja precificacao.py).
+Os parâmetros (energia, impressora, sua hora, taxas das plataformas...) ficam em Configurações.
+"""
+
+import streamlit as st
+
+import banco
+import interface
+import precificacao
+
+interface.cabecalho("Produtos", "Cadastro, imagem e precificação dos produtos.")
+banco.mostrar_aviso()
+
+p = precificacao.parametros()          # parâmetros de custo (Configurações)
+produtos = banco.ler("produtos")
+imagens = banco.imagens_por_codigo()
+
+
+def _indice(lista, valor, padrao=0):
+    """Posição de um valor numa lista (para deixar a opção certa selecionada)."""
+    return lista.index(valor) if valor in lista else padrao
+
+
+def formulario(prefixo, atual=None):
+    """Desenha o formulário do produto (cadastro ou edição) com a calculadora de preço ao lado.
+    Devolve: dados do produto, arquivo de imagem enviado e se é para remover a imagem atual."""
+    a = atual or {}
+    versao = st.session_state.get(f"{prefixo}_versao", 0)
+    sufixo = f"{versao}_{a.get('codigo', 'novo')}"   # muda a chave = formulário recarrega os valores
+
+    def chave(campo):
+        return f"{prefixo}_{campo}_{sufixo}"
+
+    esquerda, direita = st.columns([3, 2], gap="large")
+
+    # ---------------- Coluna da esquerda: dados do produto ----------------
+    with esquerda:
+        with st.container(border=True):
+            st.markdown("**Identificação**")
+            c1, c2 = st.columns(2)
+            nome = c1.text_input("Nome do produto *", value=a.get("nome", ""),
+                                 placeholder="Ex.: Suporte de headset", key=chave("nome"))
+            categoria = c2.selectbox("Categoria", banco.CATEGORIAS,
+                                     index=_indice(banco.CATEGORIAS, a.get("categoria")), key=chave("cat"))
+            c3, c4 = st.columns(2)
+            material = c3.selectbox("Material", banco.MATERIAIS,
+                                    index=_indice(banco.MATERIAIS, a.get("material")), key=chave("mat"))
+            cor = c4.text_input("Cor(es)", value=a.get("cor", ""), placeholder="Ex.: Azul e branco",
+                                key=chave("cor"))
+
+        with st.container(border=True):
+            st.markdown("**Produção**  ·  dados do fatiador (Bambu Studio)")
+            opcoes_fil = {"Sem filamento cadastrado (usar preço padrão)": ""}
+            opcoes_fil.update(banco.opcoes_filamentos())
+            codigos_fil = list(opcoes_fil.values())
+            rotulo_fil = st.selectbox(
+                "Filamento", list(opcoes_fil),
+                index=_indice(codigos_fil, a.get("filamento_codigo", "")), key=chave("fil"),
+                help="O preço por kg vem do cadastro do filamento. Ao concluir uma ordem, "
+                     "o consumo sai automaticamente do estoque desse filamento.")
+            c1, c2, c3 = st.columns(3)
+            gramas = c1.number_input("Filamento por peça (g)", min_value=0.0, step=1.0, format="%.1f",
+                                     value=float(a.get("filamento_g", 0.0)), key=chave("g"))
+            tempo_atual = float(a.get("tempo_impressao_h", 0.0))
+            horas = c2.number_input("Tempo de impressão (h)", min_value=0, step=1,
+                                    value=int(tempo_atual), key=chave("h"))
+            minutos = c3.number_input("+ minutos", min_value=0, max_value=59, step=5,
+                                      value=int(round((tempo_atual - int(tempo_atual)) * 60)) % 60,
+                                      key=chave("m"))
+            c4, c5 = st.columns(2)
+            trabalho = c4.number_input("Seu tempo: preparo + acabamento (min)", min_value=0, step=5,
+                                       value=int(a.get("tempo_trabalho_min", 0)), key=chave("mo"))
+            minimo = c5.number_input("Estoque mínimo (peças)", min_value=0, step=1,
+                                     value=int(a.get("estoque_minimo", 0)), key=chave("min"),
+                                     help="Abaixo disso o sistema avisa que precisa produzir.")
+
+        with st.container(border=True):
+            st.markdown("**Imagem do produto**")
+            remover = False
+            imagem_atual = imagens.get(a.get("codigo", ""), None)
+            if imagem_atual:
+                c1, c2 = st.columns([1, 2])
+                c1.image(banco.imagem_em_bytes(imagem_atual), width=150)
+                remover = c2.checkbox("Remover a imagem atual", key=chave("rem"))
+                c2.caption("Para trocar, basta anexar uma nova imagem abaixo.")
+            arquivo = st.file_uploader("Anexar imagem (JPG, PNG ou WEBP)", type=["jpg", "jpeg", "png", "webp"],
+                                       key=chave("foto"),
+                                       help="A imagem é reduzida automaticamente para uma miniatura leve.")
+
+    # ---------------- Coluna da direita: custo e preço ----------------
+    with direita:
+        preco_kg = banco.preco_filamento_kg(opcoes_fil[rotulo_fil])
+        tempo_h = horas + minutos / 60
+        composicao, custo = precificacao.calcular_custo(gramas, tempo_h, trabalho, preco_kg, p)
+
+        with st.container(border=True):
+            st.markdown("**Custo da peça**")
+            st.dataframe(interface.estilo_composicao(composicao), hide_index=True, width="stretch",
+                         column_config={"Valor": st.column_config.NumberColumn(format="R$ %.2f")})
+
+        with st.container(border=True):
+            st.markdown("**Preço de venda**")
+            margem_salva = float(a.get("margem_pct", 0) or 0)
+            margem = st.number_input("Margem de lucro (%)", min_value=0.0, max_value=95.0, step=5.0,
+                                     value=margem_salva if margem_salva > 0 else p["margem_pct"],
+                                     key=chave("margem"),
+                                     help="Pronta-entrega: 30–50%. Personalizados e peças técnicas: 50–100%.")
+            precos = precificacao.precos_por_plataforma(custo, margem, p)
+            st.dataframe(precos, hide_index=True, width="stretch",
+                         column_config={
+                             "Preço sugerido": st.column_config.NumberColumn(format="R$ %.2f"),
+                             "Taxas": st.column_config.NumberColumn(format="R$ %.2f"),
+                             "Lucro": st.column_config.NumberColumn(format="R$ %.2f"),
+                         })
+            st.caption(f"Preço = (custo + embalagem R$ {banco.br(p['embalagem'], 2)} + taxa fixa) "
+                       f"÷ (1 − taxas − margem). Taxas das plataformas em Configurações.")
+
+            sugerido = round(precificacao.preco_venda_direta(custo, margem, p), 2)
+            preco_salvo = float(a.get("preco_venda", 0) or 0)
+            modo = st.radio("Preço de venda direta", ["Usar o sugerido", "Definir manualmente"],
+                            index=1 if preco_salvo > 0 and abs(preco_salvo - sugerido) > 0.009 else 0,
+                            horizontal=True, key=chave("modo"))
+            if modo == "Definir manualmente":
+                preco = st.number_input("Preço de venda (R$)", min_value=0.0, step=0.50, format="%.2f",
+                                        value=preco_salvo if preco_salvo > 0 else sugerido, key=chave("preco"))
+            else:
+                preco = sugerido
+                st.metric("Preço de venda direta", f"R$ {banco.br(preco, 2)}")
+
+    dados = {
+        "nome": nome.strip(), "categoria": categoria, "material": material, "cor": cor.strip(),
+        "filamento_codigo": opcoes_fil[rotulo_fil], "filamento_g": gramas,
+        "tempo_impressao_h": round(tempo_h, 4), "tempo_trabalho_min": int(trabalho),
+        "margem_pct": margem, "custo": round(custo, 2), "preco_venda": round(preco, 2),
+        "estoque_minimo": int(minimo),
+    }
+    return dados, arquivo, remover
+
+
+def atualizar_site():
+    """Depois de salvar um produto, atualiza o catálogo do site (preço, nome e foto podem ter mudado).
+    Se algo der errado aqui, o produto continua salvo normalmente."""
+    try:
+        banco.gerar_catalogo_site()
+    except Exception:
+        pass
+
+
+def tratar_imagem(codigo, arquivo, remover):
+    """Salva ou remove a imagem. Devolve uma mensagem de erro, se houver."""
+    try:
+        if arquivo is not None:
+            banco.salvar_imagem(codigo, arquivo)
+        elif remover:
+            banco.remover_imagem(codigo)
+    except Exception:
+        return "O produto foi salvo, mas a imagem não pôde ser lida. Tente outro arquivo (JPG ou PNG)."
+    return None
+
+
+aba_novo, aba_editar, aba_lista = st.tabs(["Cadastrar produto", "Editar produto", "Lista de produtos"])
+
+# =====================================================================
+# ABA 1 — CADASTRAR PRODUTO
+# =====================================================================
+with aba_novo:
+    codigo_novo = banco.proximo_codigo(produtos["codigo"], "P")
+    st.markdown(f"Novo produto · código **{codigo_novo}**")
+    dados, arquivo, _ = formulario("novo")
+
+    if st.button("Salvar produto", type="primary", key="salvar_novo"):
+        if not dados["nome"]:
+            st.error("Informe o nome do produto.")
+        else:
+            banco.adicionar("produtos", {**dados, "codigo": codigo_novo, "ativo": "Sim",
+                                         "criado_em": banco.agora()})
+            erro = tratar_imagem(codigo_novo, arquivo, False)
+            atualizar_site()
+            st.session_state["novo_versao"] = st.session_state.get("novo_versao", 0) + 1  # limpa o formulário
+            if erro:
+                st.session_state["aviso"] = erro
+                st.rerun()
+            banco.avisar_e_recarregar(f"Produto {codigo_novo} — {dados['nome']} cadastrado.")
+
+# =====================================================================
+# ABA 2 — EDITAR PRODUTO
+# =====================================================================
+with aba_editar:
+    if produtos.empty:
+        st.info("Nenhum produto cadastrado ainda.")
+    else:
+        rotulos = {f"{l.codigo} — {l.nome}" + ("  (inativo)" if l.ativo == "Não" else ""): l.codigo
+                   for l in produtos.itertuples()}
+        escolha = st.selectbox("Produto", list(rotulos), key="editar_escolha")
+        atual = produtos[produtos["codigo"] == rotulos[escolha]].iloc[0].to_dict()
+
+        dados, arquivo, remover = formulario("editar", atual)
+
+        c1, c2 = st.columns([1, 3])
+        ativo = c1.selectbox("Produto ativo", ["Sim", "Não"], index=0 if atual["ativo"] != "Não" else 1,
+                             key=f"editar_ativo_{atual['codigo']}",
+                             help="Produtos inativos saem das listas, mas o histórico é preservado.")
+        if st.button("Salvar alterações", type="primary", key="salvar_edicao"):
+            if not dados["nome"]:
+                st.error("Informe o nome do produto.")
+            else:
+                banco.atualizar_linha("produtos", "codigo", atual["codigo"], {**dados, "ativo": ativo})
+                erro = tratar_imagem(atual["codigo"], arquivo, remover)
+                atualizar_site()
+                st.session_state["editar_versao"] = st.session_state.get("editar_versao", 0) + 1
+                banco.avisar_e_recarregar(erro or f"Produto {atual['codigo']} atualizado.")
+
+# =====================================================================
+# ABA 3 — LISTA DE PRODUTOS
+# =====================================================================
+with aba_lista:
+    if produtos.empty:
+        st.info("Nenhum produto cadastrado ainda. Use a aba Cadastrar produto.")
+    else:
+        c1, c2 = st.columns([2, 1])
+        busca = c1.text_input("Buscar por nome, código ou categoria", key="busca_produtos")
+        mostrar_inativos = c2.toggle("Mostrar inativos", key="mostrar_inativos")
+
+        tabela = produtos.copy()
+        if not mostrar_inativos:
+            tabela = tabela[tabela["ativo"] != "Não"]
+        if busca:
+            texto = busca.lower()
+            tabela = tabela[tabela[["codigo", "nome", "categoria"]].apply(
+                lambda col: col.str.lower().str.contains(texto, regex=False)).any(axis=1)]
+
+        # Custo recalculado com as Configurações atuais e margem real na venda direta
+        tabela["custo_atual"] = tabela.apply(lambda l: precificacao.custo_do_produto(l, p), axis=1) \
+            if not tabela.empty else []
+        preco = tabela["preco_venda"].where(tabela["preco_venda"] > 0)
+        tabela["margem_real"] = (preco - tabela["custo_atual"] - p["embalagem"]) / preco * 100
+        tabela["foto"] = tabela["codigo"].map(imagens)
+
+        st.dataframe(
+            tabela[["foto", "codigo", "nome", "categoria", "cor", "filamento_g", "tempo_impressao_h",
+                    "custo_atual", "preco_venda", "margem_real", "estoque_minimo", "ativo"]],
+            hide_index=True, width="stretch", row_height=60,
+            column_config={
+                "foto": st.column_config.ImageColumn("Imagem", width="small"),
+                "codigo": "Código", "nome": "Produto", "categoria": "Categoria", "cor": "Cor",
+                "filamento_g": st.column_config.NumberColumn("Filamento", format="%.0f g"),
+                "tempo_impressao_h": st.column_config.NumberColumn("Impressão", format="%.2f h"),
+                "custo_atual": st.column_config.NumberColumn("Custo atual", format="R$ %.2f"),
+                "preco_venda": st.column_config.NumberColumn("Preço venda direta", format="R$ %.2f"),
+                "margem_real": st.column_config.NumberColumn("Margem real", format="%.1f%%"),
+                "estoque_minimo": st.column_config.NumberColumn("Est. mínimo", format="%d"),
+                "ativo": "Ativo",
+            })
+        st.caption("Custo atual = recalculado com os parâmetros de hoje em Configurações. "
+                   "Se a margem real ficar abaixo do desejado, revise o preço em Editar produto.")

@@ -1,0 +1,44 @@
+# Tema visual oficial do Sistema WT3D (identidade da marca — Documento Base, seção 2).
+# Paleta: Azul WT3D #1E6BFF · Azul-marinho #0B1B3A · Azul claro #5AA9FF · Azul céu #8EC5FF
+#         Gelo #F4F8FF · Branco #FFFFFF
+# Fonte: Outfit (arquivo incluído na pasta static — funciona mesmo sem acesso ao Google Fonts).
+
+[server]
+enableStaticServing = true               # serve a pasta static (fonte Outfit)
+
+[client]
+toolbarMode = "viewer"                   # esconde o botão "Deploy" e menus de desenvolvedor
+
+[theme]
+base = "light"
+primaryColor = "#1E6BFF"                 # Azul WT3D: botões, abas e destaques
+backgroundColor = "#FFFFFF"              # Branco: área de trabalho
+secondaryBackgroundColor = "#F4F8FF"     # Gelo: campos, caixas e cabeçalho das tabelas
+textColor = "#0B1B3A"                    # Azul-marinho: textos
+linkColor = "#1E6BFF"
+borderColor = "#DCE5F2"                  # Bordas suaves (derivadas do Azul céu)
+dataframeHeaderBackgroundColor = "#F4F8FF"
+blueColor = "#1E6BFF"                    # Caixas de informação no azul da marca
+font = "Outfit, sans-serif"
+headingFontWeights = [800, 700, 600, 600, 600, 600]
+baseRadius = "0.6rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+chartCategoricalColors = ["#1E6BFF", "#5AA9FF", "#0B1B3A", "#8EC5FF"]
+
+# Fonte Outfit (variável: todos os pesos de 100 a 900 num só arquivo; licença OFL na pasta static)
+[[theme.fontFaces]]
+family = "Outfit"
+url = "app/static/outfit-latin-wght-normal.woff2"
+weight = "100 900"
+style = "normal"
+
+# Menu lateral em Azul-marinho, com o logo Negativo-Marinho (regra da marca:
+# o logo colorido não vai sobre fundo azul; em fundo escuro usa-se a versão negativa).
+[theme.sidebar]
+backgroundColor = "#0B1B3A"
+secondaryBackgroundColor = "#16294F"
+textColor = "#FFFFFF"
+primaryColor = "#5AA9FF"
+borderColor = "#22365F"
+linkColor = "#8EC5FF"
