@@ -1,9 +1,5 @@
 # WT3D — Sistema da Loja · Versão 1.0 (lançamento oficial · 07/12/2026)
 
-> Publicado em: repositório `WilllTorresL9/WT3D_Sistema_da_Loja` · app `wt3d-sistema-da-loja.streamlit.app` ·
-> planilha `WT3D_Sistema_da_Loja` · conta de serviço `wt3d-sistema@wt3d-sistema-da-loja.iam.gserviceaccount.com`
-> (projeto Google Cloud "WT3D Sistema da Loja").
->
 > Pacote v05 = **Versão 1.0** do sistema: identidade visual oficial (paleta, fonte Outfit e logo),
 > tela de acesso com senha e catálogo do site. Seção 10: o que falta para colocar em funcionamento.
 
