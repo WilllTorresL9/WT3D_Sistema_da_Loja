@@ -135,7 +135,7 @@ def _credencial_google():
 def usando_google_sheets():
     """Retorna True se existir a credencial do Google e o ID da planilha nos segredos."""
     try:
-        return _credencial_google() is not None and bool(st.secrets.get("planilha_id", ""))
+        return _credencial_google() is not None and bool(id_planilha())
     except Exception:
         return False   # sem arquivo de segredos = modo teste
 
@@ -149,7 +149,26 @@ def _planilha():
     escopos = ["https://www.googleapis.com/auth/spreadsheets",
                "https://www.googleapis.com/auth/drive"]
     credencial = Credentials.from_service_account_info(_credencial_google(), scopes=escopos)
-    return gspread.authorize(credencial).open_by_key(st.secrets["planilha_id"])
+    cliente = gspread.authorize(credencial)
+    try:
+        return cliente.open_by_key(id_planilha())
+    except Exception as erro:
+        email = _credencial_google().get("client_email", "a conta de serviço")
+        st.error("Não foi possível abrir a planilha do sistema. Confira nos Secrets se o "
+                 "`planilha_id` está correto e se a planilha está compartilhada como Editor com "
+                 f"`{email}`. Detalhe técnico: {type(erro).__name__}")
+        st.stop()
+
+
+def id_planilha():
+    """ID da planilha a partir dos segredos. Aceita só o ID ou o link inteiro da planilha,
+    e remove espaços, aspas e quebras de linha que possam ter vindo junto ao colar."""
+    import re
+    valor = str(st.secrets.get("planilha_id", "")).strip().strip('"').strip("'").strip()
+    achado = re.search(r"/d/([a-zA-Z0-9_-]+)", valor)     # link completo da planilha
+    if achado:
+        return achado.group(1)
+    return re.sub(r"[^a-zA-Z0-9_-]", "", valor)            # só o ID, limpo
 
 
 @st.cache_resource
