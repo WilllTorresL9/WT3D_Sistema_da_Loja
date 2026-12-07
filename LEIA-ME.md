@@ -16,7 +16,7 @@ Tecnologia: Streamlit + GitHub + Google Sheets.
 |---|---|---|
 | Operação | **Início** | Indicadores da loja, estoque em alerta, filamentos em alerta e próximas impressões. |
 | Operação | **Plano de Produção** | Cronograma (Gantt), fila de impressão, **edição completa das ordens** (produto, cliente, quantidade, prioridade, prazo, status, observação), nova ordem com cliente, sugestões de reposição e histórico. Ao concluir: peças entram no estoque e o filamento é baixado. |
-| Cadastros | **Produtos** | Cadastro e edição com **imagem do produto** e **precificação automática** (custo item a item + preço sugerido em cada plataforma). Lista com foto, custo atual e margem real. |
+| Cadastros | **Produtos** | Cadastro e edição com **fotos de anúncio** (várias fotos, escolha da capa, guardadas no Drive e enviadas ao site sozinhas) e **precificação automática** (custo item a item + preço sugerido em cada plataforma). Lista com foto, custo atual e margem real. |
 | Cadastros | **Clientes** | Nome, sobrenome, local e telefone (código automático C001…). Busca e edição. |
 | Estoque | **Produtos acabados** | Saldo, entradas e saídas, histórico. |
 | Estoque | **Filamentos** | Cadastro de filamentos (preço do rolo → preço/kg), entradas em rolos ou gramas, consumo previsto da fila, alertas e histórico. |
@@ -65,6 +65,9 @@ wt3d-sistema/
 ├── banco.py                ← leitura e gravação dos dados (Google Sheets ou modo teste)
 ├── precificacao.py         ← fórmulas de custo e preço
 ├── interface.py            ← visual: estilo da marca, cabeçalhos e o gráfico de Gantt
+├── fotos_anuncio.py        ← fotos de anúncio: envio ao Drive, capa e remoção
+├── apps_script/
+│   └── fotos_drive.gs      ← ponte de fotos (Google Apps Script — roda na sua conta do Google)
 ├── assets/                 ← logos oficiais (Horizontal e Ícone, Colorido e Negativo-Marinho)
 ├── static/                 ← fonte Outfit (arquivo da fonte + licença OFL)
 ├── paginas/
@@ -84,10 +87,36 @@ wt3d-sistema/
 ```
 
 Abas da planilha (criadas sozinhas): `produtos`, `movimentacoes`, `producao`, `imagens`, `filamentos`,
-`mov_filamentos`, `produto_filamentos` (filamentos de cada produto), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
+`mov_filamentos`, `produto_filamentos` (filamentos de cada produto), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
 
-**Imagens:** são reduzidas para uma miniatura leve e guardadas na aba `imagens`. Não precisa de
-Google Drive nem de configuração extra, e as imagens não se perdem quando o Streamlit Cloud reinicia.
+**Fotos de anúncio:** em **Produtos** (cadastrar ou editar) você adiciona quantas fotos quiser, escolhe a
+**foto de capa** e pode remover fotos. As fotos originais vão para o Google Drive, em
+`10_Sistema_e_Site/<nome exato do produto>/` (se o produto mudar de nome, a pasta acompanha; foto removida vai
+para a lixeira do Drive). Na planilha (aba `produto_fotos`) ficam o link de cada foto, uma miniatura leve e a
+capa. A miniatura da capa vira a imagem do produto nas listas do sistema (aba `imagens`).
+
+Por que uma "ponte" em Apps Script: a conta de serviço do sistema não tem espaço próprio no Drive para guardar
+arquivos. A ponte roda na **sua** conta do Google, então as fotos ficam no seu nome, na sua pasta.
+
+### Ligar as fotos ao Drive (fazer uma vez)
+1. Acesse **script.google.com** com a conta dona da pasta WT3D (Willianstorrespfc@hotmail.com) > **Novo projeto**.
+   Dê o nome **WT3D Fotos**.
+2. Apague o conteúdo do editor, cole o código de `apps_script/fotos_drive.gs` e clique em **Salvar**.
+3. No topo, escolha a função **configurar** e clique em **Executar**. Clique em *Revisar permissões*, escolha a
+   sua conta e, no aviso "O Google não verificou este app", clique em *Avançado* > *Acessar WT3D Fotos* > *Permitir*
+   (é o seu próprio script).
+4. Em **Registro de execução**, copie a **CHAVE**.
+5. **Implantar > Nova implantação** > engrenagem > **App da Web** · Executar como: **Eu** · Quem pode acessar:
+   **Qualquer pessoa** > **Implantar**. Copie o **URL do app da Web** (termina em `/exec`).
+6. No Streamlit Cloud: **Manage app > Settings > Secrets**, adicione no final e salve:
+   ```
+   fotos_url = "URL do app da Web"
+   fotos_chave = "CHAVE copiada"
+   ```
+7. No sistema: **Configurações > Fotos (Google Drive) > Testar ligação com o Drive**.
+
+Enquanto a ponte não estiver ligada, o envio de fotos fica bloqueado (para nenhuma foto original se perder).
+No modo teste (computador, sem planilha) as fotos ficam só como miniatura.
 
 ## 4. Testar no computador (modo teste — sem Google Sheets)
 
@@ -131,7 +160,8 @@ Ele é atualizado quando você salva em **Catálogo do site**, quando salva um p
 
 Entram no catálogo só os produtos **ativos** e com **Mostrar este produto no site** ligado.
 Preço: *Preço de venda direta* (do cadastro), *Outro preço* (só para o site) ou *Sob consulta*.
-Foto: se o campo "Foto em alta" ficar vazio, vai a miniatura cadastrada em Produtos.
+Fotos: as **fotos de anúncio** do produto vão sozinhas (a capa no cartão; todas na janela do produto, coluna
+`fotos`). Sem fotos de anúncio, vale a "Foto alternativa" do Catálogo do site ou a miniatura do produto.
 
 **Ligar ao site (uma vez):** na planilha, *Arquivo > Compartilhar > Publicar na Web* → aba
 **catalogo_site** → formato **.csv** → *Publicar*. Cole o link no `js/config.js` do site

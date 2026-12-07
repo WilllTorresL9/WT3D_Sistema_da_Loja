@@ -3,7 +3,8 @@ site.py — Página CATÁLOGO DO SITE.
 
 Aqui você escolhe o que aparece na loja virtual (site no Netlify):
   Aba 1: Configurar produto — publicar ou não, nome, categorias (filtros do site), preço,
-         descrição, detalhes, cores, foto, selos de Destaque e Personalizável.
+         descrição, detalhes, cores, selos de Destaque e Personalizável.
+         As fotos vêm das fotos de anúncio cadastradas em Produtos (capa primeiro).
   Aba 2: Catálogo publicado — prévia do que o site mostra, botão de atualizar e como ligar ao site.
 
 Como funciona: ao salvar, o sistema regrava a aba "catalogo_site" da planilha.
@@ -126,17 +127,28 @@ with aba_config:
                     st.caption("O site mostra 'Sob consulta' e o valor é passado no WhatsApp.")
 
             with st.container(border=True):
-                st.markdown("**Foto no site**")
-                foto_sistema = fotos.get(codigo)
-                if foto_sistema:
-                    st.image(banco.imagem_em_bytes(foto_sistema), width=160)
-                    st.caption("Imagem cadastrada em Produtos (usada se o campo abaixo ficar vazio).")
+                st.markdown("**Fotos no site**")
+                fotos_anuncio = banco.fotos_do_produto(codigo)
+                if not fotos_anuncio.empty:
+                    colunas = st.columns(3)
+                    for i, f in enumerate(fotos_anuncio.itertuples()):
+                        if str(f.miniatura).startswith("data:image"):
+                            colunas[i % 3].image(banco.imagem_em_bytes(f.miniatura), width="stretch",
+                                                 caption="Capa" if f.capa == "Sim" else None)
+                    st.caption(f"{len(fotos_anuncio)} foto(s) de anúncio, a capa primeiro. Para adicionar, "
+                               "remover ou trocar a capa, use Cadastros > Produtos > Editar produto.")
                 else:
-                    st.caption("Este produto não tem imagem em Produtos.")
-                imagem = st.text_input("Foto em alta (opcional)", value=atual["imagem"], key=chave("img"),
+                    foto_sistema = fotos.get(codigo)
+                    if foto_sistema:
+                        st.image(banco.imagem_em_bytes(foto_sistema), width=160)
+                        st.caption("Imagem cadastrada em Produtos (usada se o campo abaixo ficar vazio).")
+                    else:
+                        st.caption("Este produto ainda não tem fotos de anúncio. Envie em "
+                                   "Cadastros > Produtos.")
+                imagem = st.text_input("Foto alternativa (opcional)", value=atual["imagem"], key=chave("img"),
                                        placeholder="ursinho-natalino.jpg  ou  https://...",
-                                       help="Nome do arquivo que está na pasta img/produtos do site, "
-                                            "ou um link de imagem. Fica com melhor qualidade que a miniatura.")
+                                       help="Só é usada se o produto não tiver fotos de anúncio. Nome do "
+                                            "arquivo na pasta img/produtos do site, ou um link de imagem.")
 
         if st.button("Salvar e atualizar o site", type="primary", key=chave("salvar")):
             if not nome_site.strip():
@@ -169,8 +181,13 @@ with aba_catalogo:
         tabela["foto"] = tabela["imagem"].where(tabela["imagem"].str.startswith(("data:", "http")), None)
         tabela["preco_txt"] = tabela["preco"].apply(
             lambda v: f"R$ {banco.br(float(v), 2)}" if v else "Sob consulta")
-        tabela["foto_origem"] = tabela["imagem"].apply(
-            lambda v: "Sem foto" if not v else "Sistema" if v.startswith("data:") else "Arquivo/link")
+        def _origem(linha):
+            qtd = len([f for f in str(linha["fotos"]).split("|") if f.strip()])
+            if qtd:
+                return f"{qtd} foto(s) de anúncio"
+            v = linha["imagem"]
+            return "Sem foto" if not v else "Miniatura do sistema" if v.startswith("data:") else "Arquivo/link"
+        tabela["foto_origem"] = tabela.apply(_origem, axis=1)
         st.dataframe(
             tabela[["foto", "codigo", "nome", "categorias", "preco_txt", "destaque",
                     "personalizavel", "foto_origem"]],

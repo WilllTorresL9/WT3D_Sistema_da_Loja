@@ -54,6 +54,10 @@ COLUNAS = {
     "imagens": ["codigo", "imagem", "atualizado_em"],
     # Filamentos de cada produto (um produto multicor tem uma linha por filamento)
     "produto_filamentos": ["codigo_produto", "filamento_codigo", "gramas"],
+    # Fotos de anúncio de cada produto (o arquivo original fica no Google Drive;
+    # aqui ficam o ID do arquivo, o link para o site e uma miniatura para mostrar no sistema)
+    "produto_fotos": ["codigo_produto", "arquivo_id", "arquivo_nome", "url", "miniatura", "capa",
+                      "ordem", "enviado_em"],
     "filamentos": ["codigo", "material", "cor", "marca", "preco_kg", "peso_rolo_g",
                    "estoque_minimo_g", "ativo", "criado_em"],
     "mov_filamentos": ["data", "codigo", "tipo", "gramas", "origem", "observacao"],
@@ -66,7 +70,7 @@ COLUNAS = {
              "descricao", "detalhes", "cores", "imagem", "destaque", "personalizavel", "atualizado_em"],
     # Catálogo PÚBLICO lido pelo site (gerado automaticamente — não editar à mão)
     "catalogo_site": ["codigo", "nome", "categorias", "preco", "descricao", "detalhes", "cores",
-                      "imagem", "destaque", "personalizavel", "ativo"],
+                      "imagem", "destaque", "personalizavel", "ativo", "fotos"],
 }
 
 # Colunas que são números (todas as outras são texto)
@@ -77,6 +81,7 @@ NUMERICAS = {
     "producao": ["quantidade"],
     "imagens": [],
     "produto_filamentos": ["gramas"],
+    "produto_fotos": ["ordem"],
     "filamentos": ["preco_kg", "peso_rolo_g", "estoque_minimo_g"],
     "mov_filamentos": ["gramas"],
     "clientes": [],
@@ -184,6 +189,9 @@ def _aba(nome):
         aba = planilha.worksheet(nome)
     except gspread.WorksheetNotFound:
         aba = planilha.add_worksheet(title=nome, rows=1000, cols=len(COLUNAS[nome]))
+    # Aba de versão antiga com menos colunas: amplia a grade (o Google não grava fora dela)
+    if aba.col_count < len(COLUNAS[nome]):
+        aba.add_cols(len(COLUNAS[nome]) - aba.col_count)
     # Garante o cabeçalho certo na linha 1 (também atualiza abas de versões antigas)
     if aba.row_values(1) != COLUNAS[nome]:
         aba.update(values=[COLUNAS[nome]], range_name="A1")
@@ -625,8 +633,9 @@ def cronograma(horas_por_dia=24.0):
 LIMITE_CELULA = 45000   # margem de segurança abaixo do limite do Google Sheets
 
 
-def preparar_imagem(arquivo, lado_max=400):
-    """Recebe o arquivo enviado e devolve a imagem pronta para salvar (texto 'data:image/jpeg;base64,...')."""
+def preparar_imagem(arquivo, lado_max=400, limite=LIMITE_CELULA):
+    """Recebe o arquivo enviado e devolve a imagem pronta para salvar (texto 'data:image/jpeg;base64,...').
+    'limite' = tamanho máximo do texto (as miniaturas das fotos de anúncio usam um limite menor)."""
     import base64
     import io
 
@@ -650,7 +659,7 @@ def preparar_imagem(arquivo, lado_max=400):
             buffer = io.BytesIO()
             copia.save(buffer, format="JPEG", quality=qualidade, optimize=True)
             texto = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
-            if len(texto) <= LIMITE_CELULA:
+            if len(texto) <= limite:
                 return texto
         lado -= 80
     raise ValueError("Não foi possível reduzir a imagem o suficiente.")
@@ -683,6 +692,30 @@ def remover_imagem(codigo):
     """Apaga a imagem de um produto."""
     imagens = ler("imagens")
     salvar_tudo("imagens", imagens[imagens["codigo"] != codigo])
+
+
+def gravar_imagem_texto(codigo, texto):
+    """Grava uma imagem que já está pronta (texto data:image...) como imagem do produto.
+    Usado pela foto de capa: a miniatura da capa vira a imagem do produto nas listas do sistema."""
+    imagens = ler("imagens")
+    if (imagens["codigo"] == codigo).any():
+        atualizar_linha("imagens", "codigo", codigo, {"imagem": texto, "atualizado_em": agora()})
+    else:
+        adicionar("imagens", {"codigo": codigo, "imagem": texto, "atualizado_em": agora()})
+
+
+def fotos_do_produto(codigo):
+    """Fotos de anúncio de um produto, com a CAPA primeiro e depois na ordem de envio."""
+    fotos = ler("produto_fotos")
+    fotos = fotos[fotos["codigo_produto"] == codigo].copy()
+    fotos["_capa"] = (fotos["capa"] == "Sim").astype(int)
+    return fotos.sort_values(["_capa", "ordem"], ascending=[False, True]).drop(columns="_capa")
+
+
+def link_foto_site(linha):
+    """Endereço da foto para o site: o link do Drive (foto original, entregue em até 1200 px)
+    ou, sem Drive (modo teste), a própria miniatura."""
+    return str(linha["url"]).strip() or str(linha["miniatura"]).strip()
 
 
 # =====================================================================
@@ -746,8 +779,11 @@ def montar_catalogo_site():
             preco = f"{l.preco_site:.2f}" if l.preco_site > 0 else ""
         else:
             preco = f"{l.preco_venda:.2f}" if l.preco_venda > 0 else ""
-        # Foto: a do site (arquivo/link); se vazia, a miniatura cadastrada no sistema
-        imagem = str(l.imagem).strip() or fotos.get(l.codigo, "")
+        # Fotos: as fotos de anúncio do produto (capa primeiro) têm prioridade.
+        # Sem fotos de anúncio: a foto informada no Catálogo do site (arquivo/link) ou a miniatura do sistema.
+        anuncio = [link_foto_site(f) for _, f in fotos_do_produto(l.codigo).iterrows()]
+        anuncio = [f for f in anuncio if f]
+        imagem = anuncio[0] if anuncio else (str(l.imagem).strip() or fotos.get(l.codigo, ""))
         linhas.append({
             "codigo": l.codigo, "nome": str(l.nome_site).strip() or l.nome,
             "categorias": "; ".join(c for c in str(l.categorias).split(";") if c.strip()),
@@ -755,6 +791,7 @@ def montar_catalogo_site():
             "cores": _juntar(l.cores), "imagem": imagem,
             "destaque": "SIM" if l.destaque == "Sim" else "NAO",
             "personalizavel": "SIM" if l.personalizavel == "Sim" else "NAO", "ativo": "SIM",
+            "fotos": " | ".join(anuncio),   # todas as fotos (o site mostra a galeria na janela do produto)
         })
     return pd.DataFrame(linhas, columns=COLUNAS["catalogo_site"])
 
@@ -780,3 +817,5 @@ def mostrar_aviso():
     """Mostra a mensagem guardada (se houver) no topo da página."""
     if "aviso" in st.session_state:
         st.success(st.session_state.pop("aviso"))
+    if "aviso_erro" in st.session_state:
+        st.error(st.session_state.pop("aviso_erro"))

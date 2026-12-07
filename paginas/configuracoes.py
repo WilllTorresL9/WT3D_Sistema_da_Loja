@@ -4,6 +4,7 @@ configuracoes.py — Página CONFIGURAÇÕES.
 Aba 1: Custos de produção   — energia, impressora, manutenção, sua hora, perda, falhas, embalagem, margem.
 Aba 2: Custos fixos mensais — DAS do MEI, internet, anúncios... (divididos pelas horas de impressão do mês).
 Aba 3: Plataformas de venda — taxa fixa por item + comissão (%) de cada canal (Shopee, venda direta...).
+Aba 4: Fotos (Google Drive)  — situação da ligação que guarda as fotos de anúncio no Drive.
 
 Tudo o que é definido aqui entra automaticamente no cálculo de custo e preço dos produtos.
 """
@@ -12,6 +13,7 @@ import pandas as pd
 import streamlit as st
 
 import banco
+import fotos_anuncio
 import interface
 import precificacao
 
@@ -30,8 +32,8 @@ c4.metric("Custos fixos por hora", f"R$ {banco.br(p['fixo_h'], 2)}")
 c5.metric("Hora de máquina (total)", f"R$ {banco.br(p['maquina_h'], 2)}")
 
 st.write("")
-aba_custos, aba_fixos, aba_plataformas = st.tabs(
-    ["Custos de produção", "Custos fixos mensais", "Plataformas de venda"])
+aba_custos, aba_fixos, aba_plataformas, aba_fotos = st.tabs(
+    ["Custos de produção", "Custos fixos mensais", "Plataformas de venda", "Fotos (Google Drive)"])
 
 # =====================================================================
 # ABA — CUSTOS DE PRODUÇÃO
@@ -138,3 +140,36 @@ with aba_plataformas:
             {"taxa_fixa": 0, "comissao_pct": 0, "outras_pct": 0, "faixa_de": 0, "faixa_ate": 0, "ativo": "Sim"})
         banco.salvar_tudo("plataformas", limpo)
         banco.avisar_e_recarregar("Plataformas de venda salvas.")
+
+# =====================================================================
+# ABA — FOTOS (GOOGLE DRIVE)
+# =====================================================================
+with aba_fotos:
+    st.markdown("As fotos de anúncio dos produtos ficam no seu Google Drive, em **10_Sistema_e_Site**, "
+                "numa pasta com o nome exato de cada produto. Quem salva as fotos lá é uma pequena "
+                "ponte em Google Apps Script que roda na sua conta.")
+    if fotos_anuncio.drive_configurado():
+        st.success("Ponte do Drive configurada nos Secrets.")
+        if st.button("Testar ligação com o Drive", key="testar_drive"):
+            ok, mensagem = fotos_anuncio.testar_drive()
+            (st.success if ok else st.error)(mensagem)
+    elif banco.usando_google_sheets():
+        st.warning("Ponte do Drive ainda não configurada: o envio de fotos fica bloqueado até colar "
+                   "fotos_url e fotos_chave nos Secrets do Streamlit.")
+    else:
+        st.info("Modo teste: as fotos ficam só como miniatura no computador (sem Drive).")
+    with st.expander("Como configurar (fazer uma vez)"):
+        st.markdown("""
+1. Acesse **script.google.com** com a conta dona da pasta WT3D e clique em **Novo projeto**.
+2. Apague o conteúdo, cole o código do arquivo `apps_script/fotos_drive.gs` (no GitHub do sistema) e salve.
+3. No topo, escolha a função **configurar** e clique em **Executar**. Autorize o acesso ao Drive.
+4. Em **Registro de execução**, copie a **CHAVE**.
+5. **Implantar > Nova implantação > App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa** > Implantar. Copie o **URL do app da Web**.
+6. No Streamlit (**Manage app > Settings > Secrets**), adicione:
+
+```
+fotos_url = "URL do app da Web"
+fotos_chave = "CHAVE copiada"
+```
+7. Volte aqui e clique em **Testar ligação com o Drive**.
+""")

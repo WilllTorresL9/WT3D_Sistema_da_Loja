@@ -7,3 +7,4 @@ tzdata
 plotly>=5.20
 jinja2
 pillow
+requests

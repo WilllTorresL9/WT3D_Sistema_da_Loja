@@ -1,7 +1,7 @@
 """
 produtos.py — Página PRODUTOS.
 
-Aba 1: Cadastrar produto — dados, imagem e precificação (o custo é calculado na hora).
+Aba 1: Cadastrar produto — dados, fotos de anúncio (com capa) e precificação (custo calculado na hora).
 Aba 2: Editar produto   — mesmo formulário, já preenchido com o produto escolhido.
 Aba 3: Lista de produtos — visão geral com foto, custo atual, preço e margem.
 
@@ -12,6 +12,7 @@ Os parâmetros (energia, impressora, sua hora, taxas das plataformas...) ficam e
 import streamlit as st
 
 import banco
+import fotos_anuncio
 import interface
 import precificacao
 
@@ -30,7 +31,7 @@ def _indice(lista, valor, padrao=0):
 
 def formulario(prefixo, atual=None):
     """Desenha o formulário do produto (cadastro ou edição) com a calculadora de preço ao lado.
-    Devolve: dados do produto, arquivo de imagem enviado e se é para remover a imagem atual."""
+    Devolve: dados do produto e o pedido de fotos (novas, removidas e capa)."""
     a = atual or {}
     versao = st.session_state.get(f"{prefixo}_versao", 0)
     sufixo = f"{versao}_{a.get('codigo', 'novo')}"   # muda a chave = formulário recarrega os valores
@@ -106,17 +107,65 @@ def formulario(prefixo, atual=None):
                                      help="Abaixo disso o sistema avisa que precisa produzir.")
 
         with st.container(border=True):
-            st.markdown("**Imagem do produto**")
-            remover = False
-            imagem_atual = imagens.get(a.get("codigo", ""), None)
-            if imagem_atual:
+            st.markdown("**Fotos de anúncio**")
+            st.caption("Vão para o site automaticamente e ficam guardadas no Drive, em "
+                       "10_Sistema_e_Site, numa pasta com o nome do produto.")
+            fotos_atuais = banco.fotos_do_produto(a["codigo"]) if a.get("codigo") else banco.fotos_do_produto("")
+            remover_ids, opcoes_capa, remover_antiga = [], {}, False
+            rotulo_capa_atual = None
+
+            # Fotos que o produto já tem: miniatura, marca de capa e opção de remover
+            if not fotos_atuais.empty:
+                colunas = st.columns(4)
+                for i, f in enumerate(fotos_atuais.itertuples()):
+                    rotulo = f"Foto {i + 1}"
+                    with colunas[i % 4]:
+                        if str(f.miniatura).startswith("data:image"):
+                            st.image(banco.imagem_em_bytes(f.miniatura), width="stretch")
+                        st.caption(rotulo + ("  ·  capa" if f.capa == "Sim" else ""))
+                        if st.checkbox("Remover", key=chave(f"rem_{f.arquivo_id}")):
+                            remover_ids.append(f.arquivo_id)
+                        else:
+                            opcoes_capa[rotulo] = ("atual", f.arquivo_id)
+                            if f.capa == "Sim":
+                                rotulo_capa_atual = rotulo
+            elif imagens.get(a.get("codigo", ""), None):
+                # Produto antigo com a imagem simples (antes das fotos de anúncio)
                 c1, c2 = st.columns([1, 2])
-                c1.image(banco.imagem_em_bytes(imagem_atual), width=150)
-                remover = c2.checkbox("Remover a imagem atual", key=chave("rem"))
-                c2.caption("Para trocar, basta anexar uma nova imagem abaixo.")
-            arquivo = st.file_uploader("Anexar imagem (JPG, PNG ou WEBP)", type=["jpg", "jpeg", "png", "webp"],
-                                       key=chave("foto"),
-                                       help="A imagem é reduzida automaticamente para uma miniatura leve.")
+                c1.image(banco.imagem_em_bytes(imagens[a["codigo"]]), width=150)
+                remover_antiga = c2.checkbox("Remover a imagem atual", key=chave("rem"))
+                c2.caption("Imagem antiga (miniatura). Ao adicionar fotos de anúncio, a capa passa a ser "
+                           "a imagem do produto.")
+
+            # Novas fotos
+            liberado = fotos_anuncio.pode_enviar()
+            novas = st.file_uploader("Adicionar fotos (JPG, PNG ou WEBP) — pode escolher várias",
+                                     type=fotos_anuncio.TIPOS_ACEITOS, accept_multiple_files=True,
+                                     key=chave("fotos"), disabled=not liberado,
+                                     help="A foto original vai para o Drive. O site recebe a foto em até "
+                                          "1200 px, leve para abrir no celular.") or []
+            if not liberado:
+                st.info("Para enviar fotos, falta ligar o sistema ao Drive (fotos_url e fotos_chave nos "
+                        "Secrets). O passo a passo está no LEIA-ME do sistema.")
+            if novas:
+                colunas = st.columns(4)
+                for j, arq in enumerate(novas):
+                    rotulo = f"Nova {j + 1}"
+                    with colunas[j % 4]:
+                        st.image(arq, width="stretch")
+                        st.caption(f"{rotulo} · {arq.name}")
+                    opcoes_capa[rotulo] = ("nova", j)
+
+            # Escolha da capa (a primeira foto que aparece no site e a imagem do produto no sistema)
+            rotulo_escolhido = None
+            if opcoes_capa:
+                lista_capa = list(opcoes_capa)
+                rotulo_escolhido = st.radio(
+                    "Foto de capa", lista_capa, horizontal=True, key=chave("capa"),
+                    index=lista_capa.index(rotulo_capa_atual) if rotulo_capa_atual in lista_capa else 0,
+                    help="A capa aparece no cartão do produto no site e como imagem do produto no sistema.")
+            pedido_fotos = {"novas": novas, "remover": remover_ids,
+                            "capa": opcoes_capa.get(rotulo_escolhido), "remover_antiga": remover_antiga}
 
     # ---------------- Coluna da direita: custo e preço ----------------
     with direita:
@@ -171,7 +220,7 @@ def formulario(prefixo, atual=None):
         "margem_pct": margem, "custo": round(custo, 2), "preco_venda": round(preco, 2),
         "estoque_minimo": int(minimo),
     }
-    return dados, arquivo, remover
+    return dados, pedido_fotos
 
 
 def atualizar_site():
@@ -183,18 +232,6 @@ def atualizar_site():
         pass
 
 
-def tratar_imagem(codigo, arquivo, remover):
-    """Salva ou remove a imagem. Devolve uma mensagem de erro, se houver."""
-    try:
-        if arquivo is not None:
-            banco.salvar_imagem(codigo, arquivo)
-        elif remover:
-            banco.remover_imagem(codigo)
-    except Exception:
-        return "O produto foi salvo, mas a imagem não pôde ser lida. Tente outro arquivo (JPG ou PNG)."
-    return None
-
-
 aba_novo, aba_editar, aba_lista = st.tabs(["Cadastrar produto", "Editar produto", "Lista de produtos"])
 
 # =====================================================================
@@ -203,7 +240,7 @@ aba_novo, aba_editar, aba_lista = st.tabs(["Cadastrar produto", "Editar produto"
 with aba_novo:
     codigo_novo = banco.proximo_codigo(produtos["codigo"], "P")
     st.markdown(f"Novo produto · código **{codigo_novo}**")
-    dados, arquivo, _ = formulario("novo")
+    dados, pedido_fotos = formulario("novo")
 
     if st.button("Salvar produto", type="primary", key="salvar_novo"):
         if not dados["nome"]:
@@ -213,12 +250,12 @@ with aba_novo:
             banco.adicionar("produtos", {**dados, "codigo": codigo_novo, "ativo": "Sim",
                                          "criado_em": banco.agora()})
             banco.salvar_composicao(codigo_novo, lista_fil)
-            erro = tratar_imagem(codigo_novo, arquivo, False)
+            erro = fotos_anuncio.aplicar_alteracoes(codigo_novo, dados["nome"], pedido_fotos) \
+                if pedido_fotos["novas"] else None
             atualizar_site()
             st.session_state["novo_versao"] = st.session_state.get("novo_versao", 0) + 1  # limpa o formulário
             if erro:
-                st.session_state["aviso"] = erro
-                st.rerun()
+                st.session_state["aviso_erro"] = erro
             banco.avisar_e_recarregar(f"Produto {codigo_novo} — {dados['nome']} cadastrado.")
 
 # =====================================================================
@@ -233,7 +270,7 @@ with aba_editar:
         escolha = st.selectbox("Produto", list(rotulos), key="editar_escolha")
         atual = produtos[produtos["codigo"] == rotulos[escolha]].iloc[0].to_dict()
 
-        dados, arquivo, remover = formulario("editar", atual)
+        dados, pedido_fotos = formulario("editar", atual)
 
         c1, c2 = st.columns([1, 3])
         ativo = c1.selectbox("Produto ativo", ["Sim", "Não"], index=0 if atual["ativo"] != "Não" else 1,
@@ -246,10 +283,15 @@ with aba_editar:
                 lista_fil = dados.pop("_filamentos")
                 banco.atualizar_linha("produtos", "codigo", atual["codigo"], {**dados, "ativo": ativo})
                 banco.salvar_composicao(atual["codigo"], lista_fil)
-                erro = tratar_imagem(atual["codigo"], arquivo, remover)
+                if pedido_fotos["remover_antiga"]:
+                    banco.remover_imagem(atual["codigo"])
+                erro = fotos_anuncio.aplicar_alteracoes(atual["codigo"], dados["nome"], pedido_fotos,
+                                                        nome_antigo=atual["nome"])
                 atualizar_site()
                 st.session_state["editar_versao"] = st.session_state.get("editar_versao", 0) + 1
-                banco.avisar_e_recarregar(erro or f"Produto {atual['codigo']} atualizado.")
+                if erro:
+                    st.session_state["aviso_erro"] = erro
+                banco.avisar_e_recarregar(f"Produto {atual['codigo']} atualizado.")
 
 # =====================================================================
 # ABA 3 — LISTA DE PRODUTOS
@@ -277,10 +319,12 @@ with aba_lista:
         tabela["margem_real"] = (preco - tabela["custo_atual"] - p["embalagem"]) / preco * 100
         tabela["foto"] = tabela["codigo"].map(imagens)
         tabela["filamentos"] = tabela["codigo"].map(banco.descricao_filamentos) if not tabela.empty else []
+        qtd_fotos = banco.ler("produto_fotos")["codigo_produto"].value_counts()
+        tabela["fotos"] = tabela["codigo"].map(qtd_fotos).fillna(0).astype(int)
 
         st.dataframe(
             tabela[["foto", "codigo", "nome", "categoria", "cor", "filamentos", "filamento_g", "tempo_impressao_h",
-                    "custo_atual", "preco_venda", "margem_real", "estoque_minimo", "ativo"]],
+                    "custo_atual", "preco_venda", "margem_real", "fotos", "estoque_minimo", "ativo"]],
             hide_index=True, width="stretch", row_height=60,
             column_config={
                 "foto": st.column_config.ImageColumn("Imagem", width="small"),
@@ -291,6 +335,7 @@ with aba_lista:
                 "custo_atual": st.column_config.NumberColumn("Custo atual", format="R$ %.2f"),
                 "preco_venda": st.column_config.NumberColumn("Preço venda direta", format="R$ %.2f"),
                 "margem_real": st.column_config.NumberColumn("Margem real", format="%.1f%%"),
+                "fotos": st.column_config.NumberColumn("Fotos", format="%d", help="Fotos de anúncio"),
                 "estoque_minimo": st.column_config.NumberColumn("Est. mínimo", format="%d"),
                 "ativo": "Ativo",
             })
