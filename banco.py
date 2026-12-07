@@ -117,10 +117,25 @@ PLATAFORMAS_PADRAO = [
 # 2. CONEXÃO COM O GOOGLE SHEETS
 # =====================================================================
 
-def usando_google_sheets():
-    """Retorna True se existir a credencial do Google nos segredos."""
+def _credencial_google():
+    """Lê a credencial da conta de serviço nos segredos. Aceita dois formatos:
+    - gcp_json: o conteúdo do arquivo .json baixado do Google Cloud, colado entre três aspas;
+    - [gcp_service_account]: os campos do .json escritos no formato TOML."""
+    import json
     try:
-        return "gcp_service_account" in st.secrets
+        if str(st.secrets.get("gcp_json", "")).strip():
+            return json.loads(st.secrets["gcp_json"])
+        if "gcp_service_account" in st.secrets:
+            return dict(st.secrets["gcp_service_account"])
+    except Exception:
+        return None
+    return None
+
+
+def usando_google_sheets():
+    """Retorna True se existir a credencial do Google e o ID da planilha nos segredos."""
+    try:
+        return _credencial_google() is not None and bool(st.secrets.get("planilha_id", ""))
     except Exception:
         return False   # sem arquivo de segredos = modo teste
 
@@ -133,8 +148,7 @@ def _planilha():
 
     escopos = ["https://www.googleapis.com/auth/spreadsheets",
                "https://www.googleapis.com/auth/drive"]
-    credencial = Credentials.from_service_account_info(
-        dict(st.secrets["gcp_service_account"]), scopes=escopos)
+    credencial = Credentials.from_service_account_info(_credencial_google(), scopes=escopos)
     return gspread.authorize(credencial).open_by_key(st.secrets["planilha_id"])
 
 

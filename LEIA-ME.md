@@ -1,5 +1,9 @@
 # WT3D — Sistema da Loja · Versão 1.0 (lançamento oficial · 07/12/2026)
 
+> Publicado em: repositório `WilllTorresL9/WT3D_Sistema_da_Loja` · app `wt3d-sistema-da-loja.streamlit.app` ·
+> planilha `WT3D_Sistema_da_Loja` · conta de serviço `wt3d-sistema@wt3d-sistema-da-loja.iam.gserviceaccount.com`
+> (projeto Google Cloud "WT3D Sistema da Loja").
+>
 > Pacote v05 = **Versão 1.0** do sistema: identidade visual oficial (paleta, fonte Outfit e logo),
 > tela de acesso com senha e catálogo do site. Seção 10: o que falta para colocar em funcionamento.
 
@@ -106,8 +110,9 @@ Google Drive nem de configuração extra, e as imagens não se perdem quando o S
 
 1. Crie uma planilha vazia chamada **WT3D - Sistema da Loja**.
 2. Compartilhe a planilha com o e-mail da conta de serviço (`...@....iam.gserviceaccount.com`) como **Editor**.
-3. Na pasta `.streamlit`, copie `secrets.toml.exemplo`, renomeie para `secrets.toml` e preencha
-   (`planilha_id`, dados da conta de serviço e `senha_acesso`).
+3. Na pasta `.streamlit`, copie `secrets.toml.exemplo`, renomeie para `secrets.toml` e preencha:
+   `planilha_id` (já preenchido), `senha_acesso` e `gcp_json` (cole o conteúdo inteiro do arquivo
+   .json da conta de serviço entre as três aspas).
 4. Rode de novo `streamlit run app.py` — o aviso de modo teste some.
 
 ## 6. Publicar (GitHub + Streamlit Cloud)
