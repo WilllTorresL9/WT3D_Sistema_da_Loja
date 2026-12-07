@@ -23,6 +23,9 @@ produtos = banco.ler("produtos")
 imagens = banco.imagens_por_codigo()
 
 
+MAX_FILAMENTOS = 4      # AMS Lite da A1 Combo: até 4 cores
+
+
 def _indice(lista, valor, padrao=0):
     """Posição de um valor numa lista (para deixar a opção certa selecionada)."""
     return lista.index(valor) if valor in lista else padrao
@@ -57,27 +60,50 @@ def formulario(prefixo, atual=None):
 
         with st.container(border=True):
             st.markdown("**Produção**  ·  dados do fatiador (Bambu Studio)")
-            opcoes_fil = {"Sem filamento cadastrado (usar preço padrão)": ""}
+
+            # ---- Filamentos da peça (produto multicor = um filamento por cor) ----
+            opcoes_fil = {"Sem filamento cadastrado (preço padrão)": ""}
             opcoes_fil.update(banco.opcoes_filamentos())
+            atuais = banco.filamentos_do_produto(a["codigo"]) if a.get("codigo") else []
+            for f in atuais:   # filamento inativo usado pelo produto continua aparecendo na lista
+                if f["filamento_codigo"] and f["filamento_codigo"] not in opcoes_fil.values():
+                    opcoes_fil[f"{f['filamento_codigo']} (inativo)"] = f["filamento_codigo"]
             codigos_fil = list(opcoes_fil.values())
-            rotulo_fil = st.selectbox(
-                "Filamento", list(opcoes_fil),
-                index=_indice(codigos_fil, a.get("filamento_codigo", "")), key=chave("fil"),
-                help="O preço por kg vem do cadastro do filamento. Ao concluir uma ordem, "
-                     "o consumo sai automaticamente do estoque desse filamento.")
+
+            qtd_fil = st.number_input(
+                "Quantidade de filamentos (cores) na peça", min_value=1, max_value=MAX_FILAMENTOS, step=1,
+                value=min(max(len(atuais), 1), MAX_FILAMENTOS), key=chave("qtdfil"),
+                help="A A1 Combo imprime até 4 cores com o AMS Lite. Informe um filamento por cor usada.")
+            filamentos = []
+            for i in range(int(qtd_fil)):
+                f_atual = atuais[i] if i < len(atuais) else {"filamento_codigo": "", "gramas": 0.0}
+                c1, c2 = st.columns([3, 1])
+                rotulo = c1.selectbox(f"Filamento {i + 1}", list(opcoes_fil), key=chave(f"fil{i}"),
+                                      index=_indice(codigos_fil, f_atual["filamento_codigo"]))
+                gramas_i = c2.number_input("Gramas por peça", min_value=0.0, step=1.0, format="%.1f",
+                                           value=float(f_atual["gramas"]), key=chave(f"g{i}"),
+                                           help="No Bambu Studio, use o consumo de cada filamento "
+                                                "(já inclui a purga da troca de cor).")
+                filamentos.append({"filamento_codigo": opcoes_fil[rotulo], "gramas": gramas_i,
+                                   "rotulo": rotulo.split(" — ")[0] if opcoes_fil[rotulo] else "preço padrão"})
+            gramas = sum(f["gramas"] for f in filamentos)
+            if int(qtd_fil) > 1:
+                st.caption(f"Total de filamento por peça: {banco.br(gramas, 1)} g")
+            usados = [f["filamento_codigo"] for f in filamentos if f["filamento_codigo"]]
+            if len(usados) != len(set(usados)):
+                st.warning("O mesmo filamento foi escolhido mais de uma vez. Se for a mesma cor, "
+                           "some as gramas numa linha só.")
+
             c1, c2, c3 = st.columns(3)
-            gramas = c1.number_input("Filamento por peça (g)", min_value=0.0, step=1.0, format="%.1f",
-                                     value=float(a.get("filamento_g", 0.0)), key=chave("g"))
             tempo_atual = float(a.get("tempo_impressao_h", 0.0))
-            horas = c2.number_input("Tempo de impressão (h)", min_value=0, step=1,
+            horas = c1.number_input("Tempo de impressão (h)", min_value=0, step=1,
                                     value=int(tempo_atual), key=chave("h"))
-            minutos = c3.number_input("+ minutos", min_value=0, max_value=59, step=5,
+            minutos = c2.number_input("+ minutos", min_value=0, max_value=59, step=5,
                                       value=int(round((tempo_atual - int(tempo_atual)) * 60)) % 60,
                                       key=chave("m"))
-            c4, c5 = st.columns(2)
-            trabalho = c4.number_input("Seu tempo: preparo + acabamento (min)", min_value=0, step=5,
+            trabalho = c3.number_input("Seu tempo: preparo + acabamento (min)", min_value=0, step=5,
                                        value=int(a.get("tempo_trabalho_min", 0)), key=chave("mo"))
-            minimo = c5.number_input("Estoque mínimo (peças)", min_value=0, step=1,
+            minimo = st.number_input("Estoque mínimo (peças)", min_value=0, step=1,
                                      value=int(a.get("estoque_minimo", 0)), key=chave("min"),
                                      help="Abaixo disso o sistema avisa que precisa produzir.")
 
@@ -96,9 +122,11 @@ def formulario(prefixo, atual=None):
 
     # ---------------- Coluna da direita: custo e preço ----------------
     with direita:
-        preco_kg = banco.preco_filamento_kg(opcoes_fil[rotulo_fil])
         tempo_h = horas + minutos / 60
-        composicao, custo = precificacao.calcular_custo(gramas, tempo_h, trabalho, preco_kg, p)
+        para_custo = [{"rotulo": f["rotulo"], "gramas": f["gramas"],
+                       "preco_kg": banco.preco_filamento_kg(f["filamento_codigo"])}
+                      for f in filamentos if f["gramas"] > 0]
+        composicao, custo = precificacao.calcular_custo(para_custo, tempo_h, trabalho, p)
 
         with st.container(border=True):
             st.markdown("**Custo da peça**")
@@ -136,7 +164,11 @@ def formulario(prefixo, atual=None):
 
     dados = {
         "nome": nome.strip(), "categoria": categoria, "material": material, "cor": cor.strip(),
-        "filamento_codigo": opcoes_fil[rotulo_fil], "filamento_g": gramas,
+        # Campos de resumo no produto: filamento principal (o 1º) e total de gramas por peça.
+        # A lista completa (um item por filamento) vai em "_filamentos" e é gravada à parte.
+        "filamento_codigo": usados[0] if usados else "", "filamento_g": round(gramas, 1),
+        "_filamentos": [{"filamento_codigo": f["filamento_codigo"], "gramas": f["gramas"]}
+                        for f in filamentos if f["gramas"] > 0],
         "tempo_impressao_h": round(tempo_h, 4), "tempo_trabalho_min": int(trabalho),
         "margem_pct": margem, "custo": round(custo, 2), "preco_venda": round(preco, 2),
         "estoque_minimo": int(minimo),
@@ -179,8 +211,10 @@ with aba_novo:
         if not dados["nome"]:
             st.error("Informe o nome do produto.")
         else:
+            lista_fil = dados.pop("_filamentos")
             banco.adicionar("produtos", {**dados, "codigo": codigo_novo, "ativo": "Sim",
                                          "criado_em": banco.agora()})
+            banco.salvar_composicao(codigo_novo, lista_fil)
             erro = tratar_imagem(codigo_novo, arquivo, False)
             atualizar_site()
             st.session_state["novo_versao"] = st.session_state.get("novo_versao", 0) + 1  # limpa o formulário
@@ -211,7 +245,9 @@ with aba_editar:
             if not dados["nome"]:
                 st.error("Informe o nome do produto.")
             else:
+                lista_fil = dados.pop("_filamentos")
                 banco.atualizar_linha("produtos", "codigo", atual["codigo"], {**dados, "ativo": ativo})
+                banco.salvar_composicao(atual["codigo"], lista_fil)
                 erro = tratar_imagem(atual["codigo"], arquivo, remover)
                 atualizar_site()
                 st.session_state["editar_versao"] = st.session_state.get("editar_versao", 0) + 1
@@ -242,15 +278,17 @@ with aba_lista:
         preco = tabela["preco_venda"].where(tabela["preco_venda"] > 0)
         tabela["margem_real"] = (preco - tabela["custo_atual"] - p["embalagem"]) / preco * 100
         tabela["foto"] = tabela["codigo"].map(imagens)
+        tabela["filamentos"] = tabela["codigo"].map(banco.descricao_filamentos) if not tabela.empty else []
 
         st.dataframe(
-            tabela[["foto", "codigo", "nome", "categoria", "cor", "filamento_g", "tempo_impressao_h",
+            tabela[["foto", "codigo", "nome", "categoria", "cor", "filamentos", "filamento_g", "tempo_impressao_h",
                     "custo_atual", "preco_venda", "margem_real", "estoque_minimo", "ativo"]],
             hide_index=True, width="stretch", row_height=60,
             column_config={
                 "foto": st.column_config.ImageColumn("Imagem", width="small"),
                 "codigo": "Código", "nome": "Produto", "categoria": "Categoria", "cor": "Cor",
-                "filamento_g": st.column_config.NumberColumn("Filamento", format="%.0f g"),
+                "filamentos": st.column_config.TextColumn("Filamentos", help="Filamento e gramas por peça"),
+                "filamento_g": st.column_config.NumberColumn("Total", format="%.0f g"),
                 "tempo_impressao_h": st.column_config.NumberColumn("Impressão", format="%.2f h"),
                 "custo_atual": st.column_config.NumberColumn("Custo atual", format="R$ %.2f"),
                 "preco_venda": st.column_config.NumberColumn("Preço venda direta", format="R$ %.2f"),

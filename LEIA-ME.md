@@ -28,15 +28,15 @@ Tecnologia: Streamlit + GitHub + Google Sheets.
 **Custo da peça**
 
 ```
-C = [ g × p_g × (1 + perda)
+C = [ Σ(g × p_g) × (1 + perda)
       + h × (kWh × tarifa + depreciação + manutenção + fixo_h)
       + t_MO × valor_h ] × (1 + falhas)
 ```
 
 | Item | De onde vem |
 |---|---|
-| g, h | Gramas e tempo de impressão do fatiador (cadastro do produto) |
-| p_g | Preço/kg do filamento escolhido no produto ÷ 1000 (ou o preço padrão das Configurações) |
+| g, h | Gramas de cada filamento e tempo de impressão do fatiador (cadastro do produto). Produto multicor: até 4 filamentos, um por cor, somados |
+| p_g | Preço/kg de cada filamento escolhido ÷ 1000 (ou o preço padrão das Configurações) |
 | perda, falhas | Configurações (10% e 10% inicialmente) |
 | kWh, tarifa | Configurações (0,1 kWh/h e R$ 1,00/kWh) |
 | depreciação | Preço da impressora ÷ vida útil (R$ 3.800 ÷ 4.000 h = R$ 0,95/h) |
@@ -84,7 +84,7 @@ wt3d-sistema/
 ```
 
 Abas da planilha (criadas sozinhas): `produtos`, `movimentacoes`, `producao`, `imagens`, `filamentos`,
-`mov_filamentos`, `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
+`mov_filamentos`, `produto_filamentos` (filamentos de cada produto), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
 
 **Imagens:** são reduzidas para uma miniatura leve e guardadas na aba `imagens`. Não precisa de
 Google Drive nem de configuração extra, e as imagens não se perdem quando o Streamlit Cloud reinicia.
@@ -162,6 +162,13 @@ uma categoria nova — ela vira filtro no site sozinha.
     marque a categoria *Geek*, deixe *Preço de venda direta* e salve. Na aba *Catálogo publicado*
     ele aparece com R$ 53,50 e a foto. Tente salvar outro produto publicado sem categoria (o sistema avisa).
 11. **Produtos › Editar:** mude o preço do suporte e salve. Em *Catálogo do site*, o preço novo já aparece.
+
+### Produtos multicor (vários filamentos)
+No cadastro do produto, escolha a **quantidade de filamentos (cores)** — até 4, como o AMS Lite da A1 Combo —
+e informe, para cada um, o filamento e as **gramas por peça** que o Bambu Studio mostra (o consumo de cada
+filamento já inclui a purga da troca de cor). O custo soma cada filamento pelo seu preço; ao concluir uma
+ordem, **cada filamento** sai do seu estoque; a previsão de consumo da fila também é feita por filamento.
+Produtos cadastrados antes desta versão (um filamento só) continuam funcionando sem recadastro.
 
 ## 9. Identidade visual (Versão 1.0)
 

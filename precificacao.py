@@ -1,8 +1,8 @@
 """
 precificacao.py — Cálculo de CUSTO e PREÇO das peças, conforme o modelo de custos da WT3D.
 
-CUSTO DA PEÇA:
-    C = [ g × p_g × (1 + perda)
+CUSTO DA PEÇA (produto multicor: a parcela do filamento é a soma de cada filamento usado):
+    C = [ Σ(g × p_g) × (1 + perda)
           + h × (kWh × tarifa + depreciação + manutenção + fixo_h)
           + t_MO × valor_h ] × (1 + falhas)
 
@@ -34,11 +34,25 @@ def parametros():
     return p
 
 
-def calcular_custo(gramas, horas, minutos_trabalho, preco_kg, p):
-    """Calcula o custo da peça item a item. Devolve a tabela de composição e o custo total."""
+def calcular_custo(filamentos, horas, minutos_trabalho, p):
+    """Calcula o custo da peça item a item. Devolve a tabela de composição e o custo total.
+
+    filamentos: lista com um item por filamento usado na peça (produto multicor = vários itens):
+        [{"rotulo": "F001 — PLA Azul", "gramas": 35.0, "preco_kg": 100.0}, ...]
+    """
     br = banco.br
-    preco_g = preco_kg / 1000
-    filamento = gramas * preco_g
+    itens = []
+
+    # Uma linha por filamento: gramas × preço por grama
+    filamento = 0.0
+    for f in filamentos:
+        preco_g = f["preco_kg"] / 1000
+        valor = f["gramas"] * preco_g
+        filamento += valor
+        itens.append((f"Filamento · {f['rotulo']}", f"{br(f['gramas'], 0)} g × R$ {br(preco_g, 3)}/g", valor))
+    if not filamentos:
+        itens.append(("Filamento", "nenhum filamento informado", 0.0))
+
     perda = filamento * p["perda_pct"] / 100
     energia = horas * p["energia_h"]
     depreciacao = horas * p["deprec_h"]
@@ -51,8 +65,7 @@ def calcular_custo(gramas, horas, minutos_trabalho, preco_kg, p):
     total = subtotal + falhas
 
     h = br(horas, 2)
-    itens = [
-        ("Filamento", f"{br(gramas, 0)} g × R$ {br(preco_g, 3)}/g", filamento),
+    itens += [
         (f"Perda de material ({br(p['perda_pct'], 0)}%)", f"R$ {br(filamento, 2)} × {br(p['perda_pct'], 0)}%", perda),
         ("Energia", f"{h} h × {br(p['consumo_kwh_h'], 2)} kWh × R$ {br(p['tarifa_kwh'], 2)}", energia),
         ("Depreciação da impressora", f"{h} h × R$ {br(p['deprec_h'], 2)}/h", depreciacao),
@@ -65,6 +78,13 @@ def calcular_custo(gramas, horas, minutos_trabalho, preco_kg, p):
     ]
     composicao = pd.DataFrame(itens, columns=["Item", "Cálculo", "Valor"])
     return composicao, total
+
+
+def lista_para_custo(lista):
+    """Converte a lista de filamentos de um produto ({filamento_codigo, gramas}) no formato do cálculo,
+    buscando o preço por kg de cada filamento (sem cadastro = preço padrão das Configurações)."""
+    return [{"rotulo": f["filamento_codigo"] or "preço padrão", "gramas": float(f["gramas"]),
+             "preco_kg": banco.preco_filamento_kg(f["filamento_codigo"])} for f in lista]
 
 
 def precos_por_plataforma(custo, margem_pct, p, tabela_plataformas=None):
@@ -100,8 +120,8 @@ def preco_venda_direta(custo, margem_pct, p):
 
 
 def custo_do_produto(linha, p):
-    """Custo ATUAL de um produto já cadastrado (recalculado com as Configurações de hoje)."""
-    preco_kg = banco.preco_filamento_kg(str(linha["filamento_codigo"]))
-    _, total = calcular_custo(float(linha["filamento_g"]), float(linha["tempo_impressao_h"]),
-                              float(linha["tempo_trabalho_min"]), preco_kg, p)
+    """Custo ATUAL de um produto já cadastrado (recalculado com as Configurações e preços de hoje)."""
+    filamentos = lista_para_custo(banco.filamentos_do_produto(linha["codigo"]))
+    _, total = calcular_custo(filamentos, float(linha["tempo_impressao_h"]),
+                              float(linha["tempo_trabalho_min"]), p)
     return total

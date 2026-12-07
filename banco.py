@@ -52,6 +52,8 @@ COLUNAS = {
     "producao": ["id", "codigo", "quantidade", "prioridade", "data_prevista", "status",
                  "observacao", "criado_em", "concluido_em", "iniciado_em", "cliente"],
     "imagens": ["codigo", "imagem", "atualizado_em"],
+    # Filamentos de cada produto (um produto multicor tem uma linha por filamento)
+    "produto_filamentos": ["codigo_produto", "filamento_codigo", "gramas"],
     "filamentos": ["codigo", "material", "cor", "marca", "preco_kg", "peso_rolo_g",
                    "estoque_minimo_g", "ativo", "criado_em"],
     "mov_filamentos": ["data", "codigo", "tipo", "gramas", "origem", "observacao"],
@@ -74,6 +76,7 @@ NUMERICAS = {
     "movimentacoes": ["quantidade"],
     "producao": ["quantidade"],
     "imagens": [],
+    "produto_filamentos": ["gramas"],
     "filamentos": ["preco_kg", "peso_rolo_g", "estoque_minimo_g"],
     "mov_filamentos": ["gramas"],
     "clientes": [],
@@ -374,10 +377,10 @@ def tabela_filamentos():
     perda = carregar_config()["perda_pct"] / 100
     producao = ler("producao")
     abertas = producao[producao["status"].isin(STATUS_ABERTOS)]
-    produtos = ler("produtos").drop_duplicates("codigo")[["codigo", "filamento_codigo", "filamento_g"]]
-    uso = abertas.merge(produtos, on="codigo", how="left")
-    uso["gramas"] = uso["quantidade"] * uso["filamento_g"].fillna(0) * (1 + perda)
-    na_fila = uso.groupby("filamento_codigo")["gramas"].sum()
+    composicao = composicao_filamentos()
+    uso = abertas.merge(composicao, left_on="codigo", right_on="codigo_produto", how="inner")
+    uso["consumo"] = uso["quantidade"] * uso["gramas"] * (1 + perda)
+    na_fila = uso.groupby("filamento_codigo")["consumo"].sum()
     filamentos["na_fila_g"] = pd.to_numeric(filamentos["codigo"].map(na_fila), errors="coerce").fillna(0.0)
 
     filamentos["situacao"] = np.select(
@@ -398,6 +401,46 @@ def opcoes_filamentos():
         marca = f" ({l.marca})" if str(l.marca).strip() else ""
         opcoes[f"{l.codigo} — {l.material} {l.cor}{marca}"] = l.codigo
     return opcoes
+
+
+def composicao_filamentos():
+    """Filamentos usados por produto: codigo_produto, filamento_codigo, gramas (por peça).
+    Produtos cadastrados antes desta função (um filamento só) são lidos dos campos antigos
+    filamento_codigo / filamento_g do produto, então nada precisa ser recadastrado."""
+    comp = ler("produto_filamentos")
+    comp = comp[comp["gramas"] > 0][COLUNAS["produto_filamentos"]]
+    produtos = ler("produtos").drop_duplicates("codigo")
+    antigos = produtos[~produtos["codigo"].isin(comp["codigo_produto"]) & (produtos["filamento_g"] > 0)]
+    antigos = pd.DataFrame({"codigo_produto": antigos["codigo"],
+                            "filamento_codigo": antigos["filamento_codigo"],
+                            "gramas": antigos["filamento_g"]})
+    juntos = pd.concat([comp, antigos], ignore_index=True)
+    juntos["gramas"] = pd.to_numeric(juntos["gramas"], errors="coerce").fillna(0.0)
+    juntos["filamento_codigo"] = juntos["filamento_codigo"].fillna("").astype(str)
+    return juntos
+
+
+def filamentos_do_produto(codigo):
+    """Lista de filamentos de um produto: [{'filamento_codigo': 'F001', 'gramas': 35.0}, ...]."""
+    comp = composicao_filamentos()
+    comp = comp[comp["codigo_produto"] == codigo]
+    return [{"filamento_codigo": l.filamento_codigo, "gramas": float(l.gramas)} for l in comp.itertuples()]
+
+
+def salvar_composicao(codigo, lista):
+    """Grava os filamentos de um produto (substitui os que existiam)."""
+    comp = ler("produto_filamentos")
+    comp = comp[comp["codigo_produto"] != codigo]
+    novas = pd.DataFrame([{"codigo_produto": codigo, "filamento_codigo": f["filamento_codigo"],
+                           "gramas": round(float(f["gramas"]), 1)} for f in lista if f["gramas"] > 0],
+                         columns=COLUNAS["produto_filamentos"])
+    salvar_tudo("produto_filamentos", pd.concat([comp, novas], ignore_index=True))
+
+
+def descricao_filamentos(codigo, rotulos=None):
+    """Texto curto com os filamentos do produto. Ex.: 'F001 35 g + F002 12 g'."""
+    partes = [f"{f['filamento_codigo'] or 'Padrão'} {br(f['gramas'], 0)} g" for f in filamentos_do_produto(codigo)]
+    return " + ".join(partes)
 
 
 def preco_filamento_kg(codigo):
@@ -504,15 +547,14 @@ def atualizar_status_ordem(id_ordem, novo_status):
             "data": agora(), "codigo": codigo, "tipo": "Entrada", "quantidade": quantidade,
             "origem": "Produção", "observacao": f"Ordem {id_ordem}",
         })
-        # 2) Baixa do filamento (gramas × quantidade × (1 + perda)), se o produto tiver filamento
-        produto = ler("produtos")
-        produto = produto[produto["codigo"] == codigo]
-        if not produto.empty and str(produto["filamento_codigo"].iloc[0]).strip():
-            perda = carregar_config()["perda_pct"] / 100
-            gramas = quantidade * float(produto["filamento_g"].iloc[0]) * (1 + perda)
-            if gramas > 0:
+        # 2) Baixa de CADA filamento do produto (gramas × quantidade × (1 + perda)).
+        #    Filamento "padrão" (sem cadastro) não tem estoque, então não gera baixa.
+        perda = carregar_config()["perda_pct"] / 100
+        for fil in filamentos_do_produto(codigo):
+            gramas = quantidade * fil["gramas"] * (1 + perda)
+            if fil["filamento_codigo"].strip() and gramas > 0:
                 adicionar("mov_filamentos", {
-                    "data": agora(), "codigo": produto["filamento_codigo"].iloc[0], "tipo": "Saída",
+                    "data": agora(), "codigo": fil["filamento_codigo"], "tipo": "Saída",
                     "gramas": round(gramas, 1), "origem": "Uso em produção",
                     "observacao": f"Ordem {id_ordem}",
                 })

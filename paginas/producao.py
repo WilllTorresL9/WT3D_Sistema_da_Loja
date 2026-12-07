@@ -184,12 +184,16 @@ with aba_nova:
         gramas = quantidade * item["filamento_g"]
         mensagem = (f"Ordem {id_ordem} criada: {int(quantidade)} × {item['nome']} — "
                     f"cerca de {banco.br(horas)} h de impressão e {banco.br(gramas, 0)} g de filamento.")
-        # Confere se há filamento suficiente para toda a fila
-        fil = banco.tabela_filamentos()
-        fil = fil[fil["codigo"] == item["filamento_codigo"]]
-        if not fil.empty and fil["na_fila_g"].iloc[0] > fil["saldo_g"].iloc[0]:
-            mensagem += (f" Atenção: o filamento {item['filamento_codigo']} não é suficiente para a fila "
-                         f"(saldo {banco.br(fil['saldo_g'].iloc[0], 0)} g; fila {banco.br(fil['na_fila_g'].iloc[0], 0)} g).")
+        # Confere se há saldo suficiente de CADA filamento do produto para toda a fila
+        tabela_fil = banco.tabela_filamentos().set_index("codigo")
+        faltando = []
+        for f in banco.filamentos_do_produto(codigo):
+            cod = f["filamento_codigo"]
+            if cod in tabela_fil.index and tabela_fil.loc[cod, "na_fila_g"] > tabela_fil.loc[cod, "saldo_g"]:
+                faltando.append(f"{cod} (saldo {banco.br(tabela_fil.loc[cod, 'saldo_g'], 0)} g; "
+                                f"fila {banco.br(tabela_fil.loc[cod, 'na_fila_g'], 0)} g)")
+        if faltando:
+            mensagem += " Atenção: filamento insuficiente para a fila: " + "; ".join(faltando) + "."
         banco.avisar_e_recarregar(mensagem)
 
 # =====================================================================
