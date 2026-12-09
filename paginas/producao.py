@@ -5,7 +5,7 @@ Abas:
   Cronograma        — gráfico de Gantt das ordens planejadas e em impressão.
   Fila de produção  — o que imprimir, em que ordem; editar ordens (produto, cliente, quantidade,
                       prioridade, prazo, status e observação).
-  Nova ordem        — adicionar uma impressão na fila.
+  Nova ordem        — adicionar uma impressão na fila, escolhendo a cor e o tamanho do produto.
   Sugestões         — produtos abaixo do estoque mínimo (cria as ordens com 1 clique).
   Encerradas        — histórico de ordens concluídas e canceladas.
 
@@ -31,6 +31,25 @@ if estoque.empty:
 producao = banco.tabela_producao()
 abertas = banco.ordenar_fila(producao[producao["status"].isin(banco.STATUS_ABERTOS)])
 opcoes = banco.opcoes_produtos(estoque)
+
+def opcoes_variacao(codigo):
+    """Listas de opções de cor e de tamanho do produto: rótulo -> valor gravado ('' = padrão)."""
+    item = estoque[estoque["codigo"] == codigo]
+    cor_padrao = str(item["cor"].iloc[0]).strip() if not item.empty else ""
+    tam_padrao = str(item["tamanho_padrao"].iloc[0]).strip() if not item.empty else ""
+    cores = {f"Cor padrão{f' ({cor_padrao})' if cor_padrao else ''}": ""}
+    cores.update({v["nome"]: v["nome"] for v in banco.variacoes_cor(codigo)})
+    tamanhos = {f"Tamanho padrão{f' ({tam_padrao})' if tam_padrao else ''}": ""}
+    tamanhos.update({(f"{t['tamanho']} ({t['medidas']})" if t["medidas"] else t["tamanho"]): t["tamanho"]
+                     for t in banco.tamanhos_do_produto(codigo)})
+    return cores, tamanhos
+
+
+def _posicao(opcoes, valor):
+    """Posição do valor gravado na lista de opções (0 = padrão, se o valor não existir mais)."""
+    valores = list(opcoes.values())
+    return valores.index(valor) if valor in valores else 0
+
 
 # Horas por dia que a impressora trabalha (guardado enquanto o sistema estiver aberto)
 if "horas_dia" not in st.session_state:
@@ -74,14 +93,14 @@ with aba_crono:
                    "Considera uma impressora, imprimindo as ordens na sequência da fila.")
 
         # Mesma informação em tabela
-        tabela = crono[["id", "nome", "cliente_nome", "status", "quantidade", "inicio", "fim",
+        tabela = crono[["id", "nome", "variacao", "cliente_nome", "status", "quantidade", "inicio", "fim",
                         "data_br", "situacao_prazo"]]
         st.dataframe(
             interface.estilo_status(tabela, ["situacao_prazo"]),
             hide_index=True, width="stretch",
             column_config={
-                "id": "Ordem", "nome": "Produto", "cliente_nome": "Cliente", "status": "Status",
-                "quantidade": st.column_config.NumberColumn("Qtd", format="%d"),
+                "id": "Ordem", "nome": "Produto", "variacao": "Cor · tamanho", "cliente_nome": "Cliente",
+                "status": "Status", "quantidade": st.column_config.NumberColumn("Qtd", format="%d"),
                 "inicio": st.column_config.DatetimeColumn("Início previsto", format="DD/MM HH:mm"),
                 "fim": st.column_config.DatetimeColumn("Término previsto", format="DD/MM HH:mm"),
                 "data_br": "Prazo", "situacao_prazo": "Situação",
@@ -94,7 +113,7 @@ with aba_fila:
     if abertas.empty:
         st.info("A fila está vazia. Crie uma ordem na aba Nova ordem ou veja as Sugestões.")
     else:
-        tabela = abertas[["id", "status", "prioridade", "data_br", "prazo", "codigo", "nome",
+        tabela = abertas[["id", "status", "prioridade", "data_br", "prazo", "codigo", "nome", "variacao",
                           "cliente_nome", "quantidade", "horas_total", "filamento_total_g", "observacao"]]
         st.dataframe(
             interface.estilo_status(tabela, ["prazo"]),
@@ -102,7 +121,7 @@ with aba_fila:
             column_config={
                 "id": "Ordem", "status": "Status", "prioridade": "Prioridade",
                 "data_br": "Previsto", "prazo": "Prazo", "codigo": "Código", "nome": "Produto",
-                "cliente_nome": "Cliente",
+                "variacao": "Cor · tamanho", "cliente_nome": "Cliente",
                 "quantidade": st.column_config.NumberColumn("Qtd", format="%d"),
                 "horas_total": st.column_config.NumberColumn("Tempo total", format="%.1f h"),
                 "filamento_total_g": st.column_config.NumberColumn("Filamento", format="%.0f g"),
@@ -112,7 +131,7 @@ with aba_fila:
         # ---------- Editar ordem ----------
         with st.container(border=True):
             st.markdown("**Editar ordem**")
-            rotulos = {f"{l.id} — {l.nome} ({int(l.quantidade)} pç) · {l.status}": l.id
+            rotulos = {f"{l.id} — {l.nome} · {l.variacao} ({int(l.quantidade)} pç) · {l.status}": l.id
                        for l in abertas.itertuples()}
             escolha = st.selectbox("Ordem", list(rotulos), key="ordem_editar")
             ordem = abertas[abertas["id"] == rotulos[escolha]].iloc[0]
@@ -126,32 +145,39 @@ with aba_fila:
             status_lista = ["Planejado", "Imprimindo", "Concluído", "Cancelado"]
             data_atual = pd.to_datetime(ordem["data_prevista"], errors="coerce")
 
-            with st.form(f"form_editar_{oid}", border=False):
-                c1, c2 = st.columns(2)
-                produto = c1.selectbox("Produto", list(opcoes_prod), key=f"ed_prod_{oid}",
-                                       index=list(opcoes_prod.values()).index(ordem["codigo"]))
-                cliente_cod = ordem["cliente"] if ordem["cliente"] in opcoes_cli.values() else ""
-                cliente = c2.selectbox("Cliente", list(opcoes_cli), key=f"ed_cli_{oid}",
-                                       index=list(opcoes_cli.values()).index(cliente_cod))
-                c3, c4, c5, c6 = st.columns(4)
-                quantidade = c3.number_input("Quantidade", min_value=1, step=1, key=f"ed_qtd_{oid}",
-                                             value=max(int(ordem["quantidade"]), 1))
-                prioridade = c4.selectbox("Prioridade", banco.PRIORIDADES, key=f"ed_pri_{oid}",
-                                          index=banco.PRIORIDADES.index(ordem["prioridade"])
-                                          if ordem["prioridade"] in banco.PRIORIDADES else 1)
-                data_prevista = c5.date_input("Data prevista (prazo)", format="DD/MM/YYYY", key=f"ed_data_{oid}",
-                                              value=data_atual.date() if pd.notna(data_atual) else banco.hoje())
-                novo_status = c6.selectbox("Status", status_lista, key=f"ed_status_{oid}",
-                                           index=status_lista.index(ordem["status"]))
-                observacao = st.text_input("Observação", value=ordem["observacao"], key=f"ed_obs_{oid}")
-                salvar = st.form_submit_button("Salvar alterações", type="primary")
+            # Sem formulário fechado: as listas de cor e tamanho mudam conforme o produto escolhido
+            c1, c2 = st.columns(2)
+            produto = c1.selectbox("Produto", list(opcoes_prod), key=f"ed_prod_{oid}",
+                                   index=list(opcoes_prod.values()).index(ordem["codigo"]))
+            cliente_cod = ordem["cliente"] if ordem["cliente"] in opcoes_cli.values() else ""
+            cliente = c2.selectbox("Cliente", list(opcoes_cli), key=f"ed_cli_{oid}",
+                                   index=list(opcoes_cli.values()).index(cliente_cod))
+            cores_ed, tamanhos_ed = opcoes_variacao(opcoes_prod[produto])
+            c1, c2 = st.columns(2)
+            cor_ed = c1.selectbox("Cor", list(cores_ed), key=f"ed_cor_{oid}_{opcoes_prod[produto]}",
+                                  index=_posicao(cores_ed, ordem["cor"]))
+            tam_ed = c2.selectbox("Tamanho", list(tamanhos_ed), key=f"ed_tam_{oid}_{opcoes_prod[produto]}",
+                                  index=_posicao(tamanhos_ed, ordem["tamanho"]))
+            c3, c4, c5, c6 = st.columns(4)
+            quantidade = c3.number_input("Quantidade", min_value=1, step=1, key=f"ed_qtd_{oid}",
+                                         value=max(int(ordem["quantidade"]), 1))
+            prioridade = c4.selectbox("Prioridade", banco.PRIORIDADES, key=f"ed_pri_{oid}",
+                                      index=banco.PRIORIDADES.index(ordem["prioridade"])
+                                      if ordem["prioridade"] in banco.PRIORIDADES else 1)
+            data_prevista = c5.date_input("Data prevista (prazo)", format="DD/MM/YYYY", key=f"ed_data_{oid}",
+                                          value=data_atual.date() if pd.notna(data_atual) else banco.hoje())
+            novo_status = c6.selectbox("Status", status_lista, key=f"ed_status_{oid}",
+                                       index=status_lista.index(ordem["status"]))
+            observacao = st.text_input("Observação", value=ordem["observacao"], key=f"ed_obs_{oid}")
+            salvar = st.button("Salvar alterações", type="primary", key=f"ed_salvar_{oid}")
 
             st.caption("Concluído: as peças entram no estoque e o filamento usado é baixado automaticamente. "
                        "Ordens concluídas ou canceladas saem da fila e não podem mais ser editadas.")
 
         if salvar:
             banco.editar_ordem(oid, opcoes_prod[produto], quantidade, prioridade, data_prevista.isoformat(),
-                               observacao.strip(), opcoes_cli[cliente], novo_status)
+                               observacao.strip(), opcoes_cli[cliente], novo_status,
+                               cor=cores_ed[cor_ed], tamanho=tamanhos_ed[tam_ed])
             extra = (" As peças foram lançadas no estoque e o filamento foi baixado."
                      if novo_status == "Concluído" and ordem["status"] != "Concluído" else "")
             banco.avisar_e_recarregar(f"Ordem {oid} atualizada.{extra}")
@@ -161,39 +187,52 @@ with aba_fila:
 # =====================================================================
 with aba_nova:
     opcoes_cli_nova = banco.opcoes_clientes()
-    with st.form("form_ordem", clear_on_submit=True, border=True):
+    versao = st.session_state.get("nova_versao", 0)   # muda depois de criar = campos limpos
+    with st.container(border=True):
         c1, c2 = st.columns(2)
-        produto = c1.selectbox("Produto", list(opcoes), key="nova_prod")
-        cliente = c2.selectbox("Cliente", list(opcoes_cli_nova), key="nova_cli",
+        produto = c1.selectbox("Produto", list(opcoes), key=f"nova_prod_{versao}")
+        cliente = c2.selectbox("Cliente", list(opcoes_cli_nova), key=f"nova_cli_{versao}",
                                help="Deixe \"Sem cliente\" para produção de estoque.")
+        codigo = opcoes[produto]
+        cores_nova, tamanhos_nova = opcoes_variacao(codigo)
+        c1, c2 = st.columns(2)
+        cor_nova = c1.selectbox("Cor", list(cores_nova), key=f"nova_cor_{versao}_{codigo}",
+                                help="Os filamentos baixados e o custo seguem a cor escolhida.")
+        tam_nova = c2.selectbox("Tamanho", list(tamanhos_nova), key=f"nova_tam_{versao}_{codigo}",
+                                help="O tempo de impressão e o consumo seguem o tamanho escolhido.")
         c3, c4, c5 = st.columns(3)
-        quantidade = c3.number_input("Quantidade", min_value=1, step=1, key="nova_qtd")
-        prioridade = c4.selectbox("Prioridade", banco.PRIORIDADES, index=1, key="nova_pri")
+        quantidade = c3.number_input("Quantidade", min_value=1, step=1, key=f"nova_qtd_{versao}")
+        prioridade = c4.selectbox("Prioridade", banco.PRIORIDADES, index=1, key=f"nova_pri_{versao}")
         data_prevista = c5.date_input("Data prevista (prazo)", value=banco.hoje(), format="DD/MM/YYYY",
-                                      key="nova_data")
-        observacao = st.text_input("Observação (opcional)", key="nova_obs",
+                                      key=f"nova_data_{versao}")
+        observacao = st.text_input("Observação (opcional)", key=f"nova_obs_{versao}",
                                    placeholder="Ex.: Personalização com nome / reposição de estoque")
-        criar = st.form_submit_button("Adicionar à fila", type="primary")
+        cor_valor, tam_valor = cores_nova[cor_nova], tamanhos_nova[tam_nova]
+        consumo = banco.consumo_variacao(codigo, cor_valor, tam_valor)
+        st.caption(f"Por peça nesta variação: {banco.br(consumo['tempo_h'], 2)} h de impressão e "
+                   f"{banco.br(consumo['gramas'], 1)} g de filamento.")
+        criar = st.button("Adicionar à fila", type="primary", key=f"nova_criar_{versao}")
 
     if criar:
-        codigo = opcoes[produto]
         item = estoque[estoque["codigo"] == codigo].iloc[0]
         id_ordem = banco.criar_ordem(codigo, quantidade, prioridade, data_prevista.isoformat(),
-                                     observacao.strip(), opcoes_cli_nova[cliente])
-        horas = quantidade * item["tempo_impressao_h"]
-        gramas = quantidade * item["filamento_g"]
-        mensagem = (f"Ordem {id_ordem} criada: {int(quantidade)} × {item['nome']} — "
+                                     observacao.strip(), opcoes_cli_nova[cliente], cor=cor_valor, tamanho=tam_valor)
+        horas = quantidade * consumo["tempo_h"]
+        gramas = quantidade * consumo["gramas"]
+        mensagem = (f"Ordem {id_ordem} criada: {int(quantidade)} × {item['nome']} "
+                    f"({banco.texto_variacao(cor_valor, tam_valor)}) — "
                     f"cerca de {banco.br(horas)} h de impressão e {banco.br(gramas, 0)} g de filamento.")
-        # Confere se há saldo suficiente de CADA filamento do produto para toda a fila
+        # Confere se há saldo suficiente de CADA filamento da variação para toda a fila
         tabela_fil = banco.tabela_filamentos().set_index("codigo")
         faltando = []
-        for f in banco.filamentos_do_produto(codigo):
+        for f in consumo["filamentos"]:
             cod = f["filamento_codigo"]
             if cod in tabela_fil.index and tabela_fil.loc[cod, "na_fila_g"] > tabela_fil.loc[cod, "saldo_g"]:
                 faltando.append(f"{cod} (saldo {banco.br(tabela_fil.loc[cod, 'saldo_g'], 0)} g; "
                                 f"fila {banco.br(tabela_fil.loc[cod, 'na_fila_g'], 0)} g)")
         if faltando:
             mensagem += " Atenção: filamento insuficiente para a fila: " + "; ".join(faltando) + "."
+        st.session_state["nova_versao"] = versao + 1
         banco.avisar_e_recarregar(mensagem)
 
 # =====================================================================
@@ -239,12 +278,12 @@ with aba_encerradas:
         st.caption("Nenhuma ordem concluída ou cancelada ainda.")
     else:
         st.dataframe(
-            encerradas[["id", "status", "codigo", "nome", "cliente_nome", "quantidade", "horas_total",
+            encerradas[["id", "status", "codigo", "nome", "variacao", "cliente_nome", "quantidade", "horas_total",
                         "criado_em", "concluido_em", "observacao"]],
             hide_index=True, width="stretch",
             column_config={
                 "id": "Ordem", "status": "Status", "codigo": "Código", "nome": "Produto",
-                "cliente_nome": "Cliente",
+                "variacao": "Cor · tamanho", "cliente_nome": "Cliente",
                 "quantidade": st.column_config.NumberColumn("Qtd", format="%d"),
                 "horas_total": st.column_config.NumberColumn("Tempo", format="%.1f h"),
                 "criado_em": "Criada em", "concluido_em": "Concluída em",

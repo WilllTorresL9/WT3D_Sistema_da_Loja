@@ -47,13 +47,19 @@ CATEGORIAS_SITE = ["Natal", "Páscoa", "Geek", "Futebol", "Religioso", "Casa e E
 COLUNAS = {
     "produtos": ["codigo", "nome", "categoria", "material", "cor", "tempo_impressao_h",
                  "filamento_g", "custo", "preco_venda", "estoque_minimo", "ativo", "criado_em",
-                 "filamento_codigo", "tempo_trabalho_min", "margem_pct"],
-    "movimentacoes": ["data", "codigo", "tipo", "quantidade", "origem", "observacao"],
+                 "filamento_codigo", "tempo_trabalho_min", "margem_pct", "tamanho_padrao"],
+    "movimentacoes": ["data", "codigo", "tipo", "quantidade", "origem", "observacao", "variacao"],
+    # cor / tamanho vazios = cor padrão / tamanho padrão do produto
     "producao": ["id", "codigo", "quantidade", "prioridade", "data_prevista", "status",
-                 "observacao", "criado_em", "concluido_em", "iniciado_em", "cliente"],
+                 "observacao", "criado_em", "concluido_em", "iniciado_em", "cliente", "cor", "tamanho"],
     "imagens": ["codigo", "imagem", "atualizado_em"],
-    # Filamentos de cada produto (um produto multicor tem uma linha por filamento)
-    "produto_filamentos": ["codigo_produto", "filamento_codigo", "gramas"],
+    # Filamentos de cada produto (um produto multicor tem uma linha por filamento).
+    # variacao = nome da variação de cor; vazio = cor padrão do produto.
+    "produto_filamentos": ["codigo_produto", "filamento_codigo", "gramas", "variacao"],
+    # Variações de tamanho (o tamanho padrão fica no próprio produto).
+    # gramas_total = consumo total na cor padrão; tempo_h = tempo de impressão desse tamanho.
+    "produto_tamanhos": ["codigo_produto", "tamanho", "medidas", "gramas_total", "tempo_h",
+                         "preco_venda", "ordem"],
     # Fotos de anúncio de cada produto (o arquivo original fica no Google Drive;
     # aqui ficam o ID do arquivo, o link para o site e uma miniatura para mostrar no sistema)
     "produto_fotos": ["codigo_produto", "arquivo_id", "arquivo_nome", "url", "miniatura", "capa",
@@ -81,6 +87,7 @@ NUMERICAS = {
     "producao": ["quantidade"],
     "imagens": [],
     "produto_filamentos": ["gramas"],
+    "produto_tamanhos": ["gramas_total", "tempo_h", "preco_venda", "ordem"],
     "produto_fotos": ["ordem"],
     "filamentos": ["preco_kg", "peso_rolo_g", "estoque_minimo_g"],
     "mov_filamentos": ["gramas"],
@@ -303,6 +310,12 @@ def proximo_codigo(serie, prefixo, digitos=3):
     return f"{prefixo}{proximo:0{digitos}d}"
 
 
+def categorias_produtos():
+    """Categorias para o cadastro de produto: as padrão + as criadas nos produtos (sem repetir)."""
+    usadas = [c for c in ler("produtos")["categoria"].astype(str).str.strip() if c]
+    return list(dict.fromkeys(CATEGORIAS + sorted(set(usadas) - set(CATEGORIAS))))
+
+
 def nomes_produtos():
     """Tabela de consulta: código -> nome do produto."""
     return ler("produtos").drop_duplicates("codigo").set_index("codigo")["nome"]
@@ -385,10 +398,12 @@ def tabela_filamentos():
     perda = carregar_config()["perda_pct"] / 100
     producao = ler("producao")
     abertas = producao[producao["status"].isin(STATUS_ABERTOS)]
-    composicao = composicao_filamentos()
-    uso = abertas.merge(composicao, left_on="codigo", right_on="codigo_produto", how="inner")
-    uso["consumo"] = uso["quantidade"] * uso["gramas"] * (1 + perda)
-    na_fila = uso.groupby("filamento_codigo")["consumo"].sum()
+    consumo = {}   # filamento -> gramas previstas, conforme a cor e o tamanho de cada ordem
+    for o in abertas.itertuples():
+        for f in consumo_variacao(o.codigo, o.cor, o.tamanho)["filamentos"]:
+            consumo[f["filamento_codigo"]] = consumo.get(f["filamento_codigo"], 0.0) + \
+                o.quantidade * f["gramas"] * (1 + perda)
+    na_fila = pd.Series(consumo, dtype=float)
     filamentos["na_fila_g"] = pd.to_numeric(filamentos["codigo"].map(na_fila), errors="coerce").fillna(0.0)
 
     filamentos["situacao"] = np.select(
@@ -412,43 +427,131 @@ def opcoes_filamentos():
 
 
 def composicao_filamentos():
-    """Filamentos usados por produto: codigo_produto, filamento_codigo, gramas (por peça).
-    Produtos cadastrados antes desta função (um filamento só) são lidos dos campos antigos
+    """Filamentos usados por produto: codigo_produto, filamento_codigo, gramas (por peça), variacao.
+    variacao vazia = cor padrão; preenchida = nome da variação de cor (ex.: "Azul").
+    Produtos cadastrados antes dos filamentos múltiplos (um filamento só) são lidos dos campos antigos
     filamento_codigo / filamento_g do produto, então nada precisa ser recadastrado."""
     comp = ler("produto_filamentos")
     comp = comp[comp["gramas"] > 0][COLUNAS["produto_filamentos"]]
+    padrao = comp[comp["variacao"].astype(str).str.strip() == ""]
     produtos = ler("produtos").drop_duplicates("codigo")
-    antigos = produtos[~produtos["codigo"].isin(comp["codigo_produto"]) & (produtos["filamento_g"] > 0)]
+    antigos = produtos[~produtos["codigo"].isin(padrao["codigo_produto"]) & (produtos["filamento_g"] > 0)]
     antigos = pd.DataFrame({"codigo_produto": antigos["codigo"],
                             "filamento_codigo": antigos["filamento_codigo"],
-                            "gramas": antigos["filamento_g"]})
+                            "gramas": antigos["filamento_g"], "variacao": ""})
     juntos = pd.concat([comp, antigos], ignore_index=True)
     juntos["gramas"] = pd.to_numeric(juntos["gramas"], errors="coerce").fillna(0.0)
     juntos["filamento_codigo"] = juntos["filamento_codigo"].fillna("").astype(str)
+    juntos["variacao"] = juntos["variacao"].fillna("").astype(str).str.strip()
     return juntos
 
 
-def filamentos_do_produto(codigo):
-    """Lista de filamentos de um produto: [{'filamento_codigo': 'F001', 'gramas': 35.0}, ...]."""
+def filamentos_do_produto(codigo, cor=""):
+    """Lista de filamentos de um produto numa cor: [{'filamento_codigo': 'F001', 'gramas': 35.0}, ...].
+    cor vazia (ou que não existe mais) = cor padrão."""
     comp = composicao_filamentos()
     comp = comp[comp["codigo_produto"] == codigo]
-    return [{"filamento_codigo": l.filamento_codigo, "gramas": float(l.gramas)} for l in comp.itertuples()]
+    cor = str(cor or "").strip()
+    escolhida = comp[comp["variacao"] == cor] if cor else comp.iloc[0:0]
+    if escolhida.empty:
+        escolhida = comp[comp["variacao"] == ""]
+    return [{"filamento_codigo": l.filamento_codigo, "gramas": float(l.gramas)} for l in escolhida.itertuples()]
 
 
-def salvar_composicao(codigo, lista):
-    """Grava os filamentos de um produto (substitui os que existiam)."""
+def variacoes_cor(codigo):
+    """Variações de cor do produto (sem a cor padrão), na ordem em que foram cadastradas:
+    [{'nome': 'Azul', 'filamentos': [{'filamento_codigo': 'F003', 'gramas': 20.0}, ...]}, ...]"""
+    comp = composicao_filamentos()
+    comp = comp[(comp["codigo_produto"] == codigo) & (comp["variacao"] != "")]
+    variacoes = []
+    for nome in dict.fromkeys(comp["variacao"]):   # mantém a ordem e tira repetidos
+        linhas = comp[comp["variacao"] == nome]
+        variacoes.append({"nome": nome, "filamentos": [
+            {"filamento_codigo": l.filamento_codigo, "gramas": float(l.gramas)} for l in linhas.itertuples()]})
+    return variacoes
+
+
+def salvar_composicao(codigo, lista, variacoes=None):
+    """Grava os filamentos de um produto (substitui os que existiam).
+    lista = filamentos da cor padrão; variacoes = [{'nome', 'filamentos'}] das outras cores."""
     comp = ler("produto_filamentos")
     comp = comp[comp["codigo_produto"] != codigo]
-    novas = pd.DataFrame([{"codigo_produto": codigo, "filamento_codigo": f["filamento_codigo"],
-                           "gramas": round(float(f["gramas"]), 1)} for f in lista if f["gramas"] > 0],
-                         columns=COLUNAS["produto_filamentos"])
+    linhas = [{"codigo_produto": codigo, "filamento_codigo": f["filamento_codigo"],
+               "gramas": round(float(f["gramas"]), 1), "variacao": ""} for f in lista if f["gramas"] > 0]
+    for v in variacoes or []:
+        nome = str(v["nome"]).strip()
+        if not nome:
+            continue
+        linhas += [{"codigo_produto": codigo, "filamento_codigo": f["filamento_codigo"],
+                    "gramas": round(float(f["gramas"]), 1), "variacao": nome}
+                   for f in v["filamentos"] if f["gramas"] > 0]
+    novas = pd.DataFrame(linhas, columns=COLUNAS["produto_filamentos"])
     salvar_tudo("produto_filamentos", pd.concat([comp, novas], ignore_index=True))
 
 
 def descricao_filamentos(codigo, rotulos=None):
-    """Texto curto com os filamentos do produto. Ex.: 'F001 35 g + F002 12 g'."""
+    """Texto curto com os filamentos da cor padrão. Ex.: 'F001 35 g + F002 12 g'."""
     partes = [f"{f['filamento_codigo'] or 'Padrão'} {br(f['gramas'], 0)} g" for f in filamentos_do_produto(codigo)]
     return " + ".join(partes)
+
+
+# ---------- Variações de tamanho ----------
+
+def tamanhos_do_produto(codigo):
+    """Variações de tamanho do produto (sem o tamanho padrão), na ordem cadastrada."""
+    tam = ler("produto_tamanhos")
+    tam = tam[(tam["codigo_produto"] == codigo) & (tam["tamanho"].astype(str).str.strip() != "")]
+    return [{"tamanho": l.tamanho, "medidas": l.medidas, "gramas_total": float(l.gramas_total),
+             "tempo_h": float(l.tempo_h), "preco_venda": float(l.preco_venda)}
+            for l in tam.sort_values("ordem").itertuples()]
+
+
+def salvar_tamanhos(codigo, lista):
+    """Grava as variações de tamanho do produto (substitui as que existiam)."""
+    tam = ler("produto_tamanhos")
+    tam = tam[tam["codigo_produto"] != codigo]
+    novas = pd.DataFrame([{"codigo_produto": codigo, "tamanho": str(t["tamanho"]).strip(),
+                           "medidas": str(t.get("medidas", "")).strip(),
+                           "gramas_total": round(float(t["gramas_total"]), 1),
+                           "tempo_h": round(float(t["tempo_h"]), 4),
+                           "preco_venda": round(float(t.get("preco_venda", 0)), 2), "ordem": i + 1}
+                          for i, t in enumerate(lista) if str(t["tamanho"]).strip()],
+                         columns=COLUNAS["produto_tamanhos"])
+    salvar_tudo("produto_tamanhos", pd.concat([tam, novas], ignore_index=True))
+
+
+def consumo_variacao(codigo, cor="", tamanho="", produto=None):
+    """Quanto UMA peça consome numa cor e num tamanho.
+    Devolve {'filamentos': [{filamento_codigo, gramas}], 'tempo_h': horas, 'gramas': total, 'fator': escala}.
+
+    Regra: os filamentos vêm da cor escolhida (cor padrão se vazia). O tamanho escala as gramas pela
+    proporção 'consumo total do tamanho ÷ consumo total do tamanho padrão' (ambos na cor padrão) e usa o
+    tempo de impressão do tamanho. Tamanho vazio ou inexistente = tamanho padrão do produto."""
+    if produto is None:
+        prods = ler("produtos")
+        prods = prods[prods["codigo"] == codigo]
+        produto = prods.iloc[0].to_dict() if not prods.empty else {}
+    tempo = float(produto.get("tempo_impressao_h", 0) or 0)
+    filamentos = filamentos_do_produto(codigo, cor)
+    fator = 1.0
+    tamanho = str(tamanho or "").strip()
+    if tamanho:
+        achado = [t for t in tamanhos_do_produto(codigo) if t["tamanho"] == tamanho]
+        if achado:
+            t = achado[0]
+            base = sum(f["gramas"] for f in filamentos_do_produto(codigo))   # cor padrão, tamanho padrão
+            if base > 0 and t["gramas_total"] > 0:
+                fator = t["gramas_total"] / base
+            tempo = t["tempo_h"] if t["tempo_h"] > 0 else tempo * fator
+    escalados = [{"filamento_codigo": f["filamento_codigo"], "gramas": f["gramas"] * fator} for f in filamentos]
+    return {"filamentos": escalados, "tempo_h": tempo, "fator": fator,
+            "gramas": sum(f["gramas"] for f in escalados)}
+
+
+def texto_variacao(cor="", tamanho=""):
+    """Texto curto da variação para tabelas. Ex.: 'Azul · G' / 'Padrão'."""
+    partes = [p for p in (str(cor or "").strip(), str(tamanho or "").strip()) if p]
+    return " · ".join(partes) if partes else "Padrão"
 
 
 def preco_filamento_kg(codigo):
@@ -497,8 +600,13 @@ def tabela_producao():
     tabela = producao.merge(produtos, on="codigo", how="left")
     tabela["nome"] = tabela["nome"].fillna("(produto removido)")
     tabela["cliente_nome"] = tabela["cliente"].map(nomes_clientes()).fillna("")
-    tabela["horas_total"] = tabela["quantidade"] * tabela["tempo_impressao_h"].fillna(0)
-    tabela["filamento_total_g"] = tabela["quantidade"] * tabela["filamento_g"].fillna(0)
+    # Tempo e filamento conforme a cor e o tamanho de cada ordem
+    por_peca = [consumo_variacao(l.codigo, l.cor, l.tamanho) for l in tabela.itertuples()]
+    tabela["tempo_peca_h"] = [c["tempo_h"] for c in por_peca]
+    tabela["gramas_peca"] = [c["gramas"] for c in por_peca]
+    tabela["horas_total"] = tabela["quantidade"] * pd.to_numeric(tabela["tempo_peca_h"], errors="coerce").fillna(0)
+    tabela["filamento_total_g"] = tabela["quantidade"] * pd.to_numeric(tabela["gramas_peca"], errors="coerce").fillna(0)
+    tabela["variacao"] = [texto_variacao(l.cor, l.tamanho) for l in tabela.itertuples()]
 
     # Data em formato brasileiro e aviso de atraso
     datas = pd.to_datetime(tabela["data_prevista"], errors="coerce")
@@ -518,14 +626,14 @@ def ordenar_fila(tabela):
             .drop(columns=["_s", "_p"]))
 
 
-def criar_ordem(codigo, quantidade, prioridade, data_prevista, observacao="", cliente=""):
-    """Cria uma ordem de produção nova com status 'Planejado'."""
+def criar_ordem(codigo, quantidade, prioridade, data_prevista, observacao="", cliente="", cor="", tamanho=""):
+    """Cria uma ordem de produção nova com status 'Planejado' (cor/tamanho vazios = padrão)."""
     novo_id = proximo_codigo(ler("producao")["id"], "OP-", 4)
     adicionar("producao", {
         "id": novo_id, "codigo": codigo, "quantidade": int(quantidade),
         "prioridade": prioridade, "data_prevista": data_prevista, "status": "Planejado",
         "observacao": observacao, "criado_em": agora(), "concluido_em": "", "iniciado_em": "",
-        "cliente": cliente,
+        "cliente": cliente, "cor": cor, "tamanho": tamanho,
     })
     return novo_id
 
@@ -550,15 +658,16 @@ def atualizar_status_ordem(id_ordem, novo_status):
     if novo_status == "Concluído":
         codigo = producao.loc[i, "codigo"]
         quantidade = int(producao.loc[i, "quantidade"])
+        cor, tamanho = producao.loc[i, "cor"], producao.loc[i, "tamanho"]
         # 1) Entrada das peças no estoque de produtos
         adicionar("movimentacoes", {
             "data": agora(), "codigo": codigo, "tipo": "Entrada", "quantidade": quantidade,
-            "origem": "Produção", "observacao": f"Ordem {id_ordem}",
+            "origem": "Produção", "observacao": f"Ordem {id_ordem}", "variacao": texto_variacao(cor, tamanho),
         })
-        # 2) Baixa de CADA filamento do produto (gramas × quantidade × (1 + perda)).
+        # 2) Baixa de CADA filamento da cor/tamanho da ordem (gramas × quantidade × (1 + perda)).
         #    Filamento "padrão" (sem cadastro) não tem estoque, então não gera baixa.
         perda = carregar_config()["perda_pct"] / 100
-        for fil in filamentos_do_produto(codigo):
+        for fil in consumo_variacao(codigo, cor, tamanho)["filamentos"]:
             gramas = quantidade * fil["gramas"] * (1 + perda)
             if fil["filamento_codigo"].strip() and gramas > 0:
                 adicionar("mov_filamentos", {
@@ -568,7 +677,8 @@ def atualizar_status_ordem(id_ordem, novo_status):
                 })
 
 
-def editar_ordem(id_ordem, codigo, quantidade, prioridade, data_prevista, observacao, cliente, novo_status):
+def editar_ordem(id_ordem, codigo, quantidade, prioridade, data_prevista, observacao, cliente, novo_status,
+                 cor="", tamanho=""):
     """Altera os dados de uma ordem aberta. Se o status mudar, aplica as regras de status."""
     producao = ler("producao")
     linhas = producao.index[producao["id"] == id_ordem]
@@ -578,6 +688,7 @@ def editar_ordem(id_ordem, codigo, quantidade, prioridade, data_prevista, observ
     atualizar_linha("producao", "id", id_ordem, {
         "codigo": codigo, "quantidade": int(quantidade), "prioridade": prioridade,
         "data_prevista": data_prevista, "observacao": observacao, "cliente": cliente,
+        "cor": cor, "tamanho": tamanho,
     })
     if novo_status != status_antigo:
         atualizar_status_ordem(id_ordem, novo_status)
@@ -739,6 +850,8 @@ def config_site(codigo):
     produto = produto[produto["codigo"] == codigo]
     nome = produto["nome"].iloc[0] if not produto.empty else ""
     cor = produto["cor"].iloc[0] if not produto.empty else ""
+    cores = [c for c in [cor] + [v["nome"] for v in variacoes_cor(codigo)] if str(c).strip()]
+    cor = "\n".join(cores)   # uma cor por linha (cor padrão + variações de cor)
     return {"codigo": codigo, "publicar": "Não", "nome_site": nome, "categorias": "",
             "preco_modo": PRECO_MODOS[0], "preco_site": 0.0, "descricao": "", "detalhes": "",
             "cores": cor, "imagem": "", "destaque": "Não", "personalizavel": "Não", "atualizado_em": ""}

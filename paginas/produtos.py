@@ -1,7 +1,9 @@
 """
 produtos.py — Página PRODUTOS.
 
-Aba 1: Cadastrar produto — dados, fotos de anúncio (com capa) e precificação (custo calculado na hora).
+Aba 1: Cadastrar produto — dados, categoria (dá para criar nova), filamentos da cor padrão,
+        variações de cor (cada uma com seus filamentos), tamanho padrão e variações de tamanho,
+        fotos de anúncio (com capa) e precificação (custo calculado na hora).
 Aba 2: Editar produto   — mesmo formulário, já preenchido com o produto escolhido.
 Aba 3: Lista de produtos — visão geral com foto, custo atual, preço e margem.
 
@@ -29,6 +31,44 @@ def _indice(lista, valor, padrao=0):
     return lista.index(valor) if valor in lista else padrao
 
 
+def editor_filamentos(chave, atuais, opcoes_fil, rotulo_qtd="Quantidade de filamentos (cores) na peça"):
+    """Editor de filamentos (usado na cor padrão e em cada variação de cor).
+    chave(campo) gera as chaves dos campos; atuais = [{filamento_codigo, gramas}].
+    Devolve a lista [{filamento_codigo, gramas, rotulo}]."""
+    codigos_fil = list(opcoes_fil.values())
+    qtd_fil = st.number_input(
+        rotulo_qtd, min_value=1, step=1, value=max(len(atuais), 1), key=chave("qtdfil"),
+        help="Sem limite: informe um filamento por cor usada, inclusive os que você troca "
+             "no AMS durante a impressão.")
+    filamentos = []
+    for i in range(int(qtd_fil)):
+        f_atual = atuais[i] if i < len(atuais) else {"filamento_codigo": "", "gramas": 0.0}
+        c1, c2 = st.columns([3, 1])
+        rotulo = c1.selectbox(f"Filamento {i + 1}", list(opcoes_fil), key=chave(f"fil{i}"),
+                              index=_indice(codigos_fil, f_atual["filamento_codigo"]))
+        gramas_i = c2.number_input("Gramas por peça", min_value=0.0, step=1.0, format="%.1f",
+                                   value=float(f_atual["gramas"]), key=chave(f"g{i}"),
+                                   help="No Bambu Studio, use o consumo de cada filamento "
+                                        "(já inclui a purga da troca de cor).")
+        filamentos.append({"filamento_codigo": opcoes_fil[rotulo], "gramas": gramas_i,
+                           "rotulo": rotulo.split(" — ")[0] if opcoes_fil[rotulo] else "preço padrão"})
+    total = sum(f["gramas"] for f in filamentos)
+    if int(qtd_fil) > 1:
+        st.caption(f"Total de filamento por peça: {banco.br(total, 1)} g")
+    usados = [f["filamento_codigo"] for f in filamentos if f["filamento_codigo"]]
+    if len(usados) != len(set(usados)):
+        st.warning("O mesmo filamento foi escolhido mais de uma vez. Se for a mesma cor, "
+                   "some as gramas numa linha só.")
+    return filamentos
+
+
+def _para_custo(filamentos, fator=1.0):
+    """Filamentos do formulário no formato do cálculo de custo (com o preço por kg de cada um)."""
+    return [{"rotulo": f["rotulo"], "gramas": f["gramas"] * fator,
+             "preco_kg": banco.preco_filamento_kg(f["filamento_codigo"])}
+            for f in filamentos if f["gramas"] > 0]
+
+
 def formulario(prefixo, atual=None):
     """Desenha o formulário do produto (cadastro ou edição) com a calculadora de preço ao lado.
     Devolve: dados do produto e o pedido de fotos (novas, removidas e capa)."""
@@ -48,50 +88,38 @@ def formulario(prefixo, atual=None):
             c1, c2 = st.columns(2)
             nome = c1.text_input("Nome do produto *", value=a.get("nome", ""),
                                  placeholder="Ex.: Suporte de headset", key=chave("nome"))
-            categoria = c2.selectbox("Categoria", banco.CATEGORIAS,
-                                     index=_indice(banco.CATEGORIAS, a.get("categoria")), key=chave("cat"))
+            # Categoria: escolha uma da lista ou digite uma nova e tecle Enter (fica salva para os próximos)
+            categorias = banco.categorias_produtos()
+            if a.get("categoria") and a["categoria"] not in categorias:
+                categorias.append(a["categoria"])
+            categoria = c2.selectbox("Categoria", categorias, key=chave("cat"),
+                                     index=_indice(categorias, a.get("categoria")),
+                                     accept_new_options=True,
+                                     help="Para criar uma categoria nova, digite o nome e tecle Enter. "
+                                          "Ela passa a aparecer na lista para os próximos produtos.")
             c3, c4 = st.columns(2)
             material = c3.selectbox("Material", banco.MATERIAIS,
                                     index=_indice(banco.MATERIAIS, a.get("material")), key=chave("mat"))
-            cor = c4.text_input("Cor(es)", value=a.get("cor", ""), placeholder="Ex.: Azul e branco",
-                                key=chave("cor"))
+            cor = c4.text_input("Cor padrão", value=a.get("cor", ""), placeholder="Ex.: Azul e branco",
+                                key=chave("cor"),
+                                help="Nome da cor principal do produto. Outras cores entram em "
+                                     "Variações de cor, mais abaixo.")
+
+        # Opções de filamento (inclui os inativos que este produto ainda usa)
+        opcoes_fil = {"Sem filamento cadastrado (preço padrão)": ""}
+        opcoes_fil.update(banco.opcoes_filamentos())
+        atuais = banco.filamentos_do_produto(a["codigo"]) if a.get("codigo") else []
+        variacoes_atuais = banco.variacoes_cor(a["codigo"]) if a.get("codigo") else []
+        tamanhos_atuais = banco.tamanhos_do_produto(a["codigo"]) if a.get("codigo") else []
+        for f in atuais + [f for v in variacoes_atuais for f in v["filamentos"]]:
+            if f["filamento_codigo"] and f["filamento_codigo"] not in opcoes_fil.values():
+                opcoes_fil[f"{f['filamento_codigo']} (inativo)"] = f["filamento_codigo"]
 
         with st.container(border=True):
-            st.markdown("**Produção**  ·  dados do fatiador (Bambu Studio)")
-
-            # ---- Filamentos da peça (produto multicor = um filamento por cor) ----
-            opcoes_fil = {"Sem filamento cadastrado (preço padrão)": ""}
-            opcoes_fil.update(banco.opcoes_filamentos())
-            atuais = banco.filamentos_do_produto(a["codigo"]) if a.get("codigo") else []
-            for f in atuais:   # filamento inativo usado pelo produto continua aparecendo na lista
-                if f["filamento_codigo"] and f["filamento_codigo"] not in opcoes_fil.values():
-                    opcoes_fil[f"{f['filamento_codigo']} (inativo)"] = f["filamento_codigo"]
-            codigos_fil = list(opcoes_fil.values())
-
-            qtd_fil = st.number_input(
-                "Quantidade de filamentos (cores) na peça", min_value=1, step=1,
-                value=max(len(atuais), 1), key=chave("qtdfil"),
-                help="Sem limite: informe um filamento por cor usada, inclusive os que você troca "
-                     "no AMS durante a impressão.")
-            filamentos = []
-            for i in range(int(qtd_fil)):
-                f_atual = atuais[i] if i < len(atuais) else {"filamento_codigo": "", "gramas": 0.0}
-                c1, c2 = st.columns([3, 1])
-                rotulo = c1.selectbox(f"Filamento {i + 1}", list(opcoes_fil), key=chave(f"fil{i}"),
-                                      index=_indice(codigos_fil, f_atual["filamento_codigo"]))
-                gramas_i = c2.number_input("Gramas por peça", min_value=0.0, step=1.0, format="%.1f",
-                                           value=float(f_atual["gramas"]), key=chave(f"g{i}"),
-                                           help="No Bambu Studio, use o consumo de cada filamento "
-                                                "(já inclui a purga da troca de cor).")
-                filamentos.append({"filamento_codigo": opcoes_fil[rotulo], "gramas": gramas_i,
-                                   "rotulo": rotulo.split(" — ")[0] if opcoes_fil[rotulo] else "preço padrão"})
+            st.markdown("**Produção**  ·  cor padrão e tamanho padrão  ·  dados do fatiador (Bambu Studio)")
+            filamentos = editor_filamentos(chave, atuais, opcoes_fil)
             gramas = sum(f["gramas"] for f in filamentos)
-            if int(qtd_fil) > 1:
-                st.caption(f"Total de filamento por peça: {banco.br(gramas, 1)} g")
             usados = [f["filamento_codigo"] for f in filamentos if f["filamento_codigo"]]
-            if len(usados) != len(set(usados)):
-                st.warning("O mesmo filamento foi escolhido mais de uma vez. Se for a mesma cor, "
-                           "some as gramas numa linha só.")
 
             c1, c2, c3 = st.columns(3)
             tempo_atual = float(a.get("tempo_impressao_h", 0.0))
@@ -102,9 +130,78 @@ def formulario(prefixo, atual=None):
                                       key=chave("m"))
             trabalho = c3.number_input("Seu tempo: preparo + acabamento (min)", min_value=0, step=5,
                                        value=int(a.get("tempo_trabalho_min", 0)), key=chave("mo"))
-            minimo = st.number_input("Estoque mínimo (peças)", min_value=0, step=1,
+            c1, c2 = st.columns(2)
+            tamanho_padrao = c1.text_input("Tamanho padrão (medidas)", value=a.get("tamanho_padrao", ""),
+                                           placeholder="Ex.: 8 x 5 x 1 cm", key=chave("tampad"),
+                                           help="Tamanho usado quando o produto não tem variação de tamanho "
+                                                "ou quando a ordem não escolhe um tamanho.")
+            minimo = c2.number_input("Estoque mínimo (peças)", min_value=0, step=1,
                                      value=int(a.get("estoque_minimo", 0)), key=chave("min"),
                                      help="Abaixo disso o sistema avisa que precisa produzir.")
+
+        # ---------- Variações de cor: cada cor com seus filamentos e gramas ----------
+        with st.container(border=True):
+            st.markdown("**Variações de cor**")
+            st.caption("Outras cores do mesmo produto. Cada variação tem seus filamentos e gramas por peça, "
+                       "como a cor padrão. A ordem de produção escolhe a cor, e o custo e a baixa de "
+                       "filamento seguem essa cor.")
+            qtd_var = st.number_input("Variações de cor (além da cor padrão)", min_value=0, step=1,
+                                      value=len(variacoes_atuais), key=chave("qtdvar"))
+            variacoes = []
+            for v in range(int(qtd_var)):
+                v_atual = variacoes_atuais[v] if v < len(variacoes_atuais) else {"nome": "", "filamentos": []}
+                with st.container(border=True):
+                    nome_v = st.text_input(f"Nome da variação {v + 1}", value=v_atual["nome"],
+                                           placeholder="Ex.: Vermelho", key=chave(f"var{v}_nome"))
+                    fil_v = editor_filamentos(lambda campo, v=v: chave(f"var{v}_{campo}"),
+                                              v_atual["filamentos"], opcoes_fil,
+                                              rotulo_qtd="Filamentos nesta cor")
+                variacoes.append({"nome": nome_v.strip(), "filamentos": fil_v})
+            nomes_var = [v["nome"] for v in variacoes]
+            if any(not n for n in nomes_var):
+                st.warning("Dê um nome a cada variação de cor (variação sem nome não é salva).")
+            if len([n for n in nomes_var if n]) != len(set(n for n in nomes_var if n)):
+                st.warning("Há variações de cor com o mesmo nome. Use nomes diferentes.")
+
+        # ---------- Variações de tamanho ----------
+        with st.container(border=True):
+            st.markdown("**Variações de tamanho**")
+            st.caption("Outros tamanhos do mesmo produto. Informe o consumo total e o tempo do Bambu Studio "
+                       "na cor padrão: nas outras cores, as gramas de cada filamento são ajustadas na "
+                       "mesma proporção.")
+            qtd_tam = st.number_input("Variações de tamanho (além do tamanho padrão)", min_value=0, step=1,
+                                      value=len(tamanhos_atuais), key=chave("qtdtam"))
+            tamanhos = []
+            for t in range(int(qtd_tam)):
+                t_atual = tamanhos_atuais[t] if t < len(tamanhos_atuais) else \
+                    {"tamanho": "", "medidas": "", "gramas_total": 0.0, "tempo_h": 0.0, "preco_venda": 0.0}
+                with st.container(border=True):
+                    c1, c2 = st.columns(2)
+                    nome_t = c1.text_input(f"Tamanho {t + 1}", value=t_atual["tamanho"],
+                                           placeholder="Ex.: Grande", key=chave(f"tam{t}_nome"))
+                    medidas_t = c2.text_input("Medidas", value=t_atual["medidas"],
+                                              placeholder="Ex.: 12 x 8 x 1 cm", key=chave(f"tam{t}_med"))
+                    c1, c2, c3, c4 = st.columns(4)
+                    gramas_t = c1.number_input("Consumo total (g)", min_value=0.0, step=1.0, format="%.1f",
+                                               value=float(t_atual["gramas_total"]), key=chave(f"tam{t}_g"),
+                                               help="Total de filamento por peça neste tamanho, na cor padrão.")
+                    horas_t = c2.number_input("Impressão (h)", min_value=0, step=1,
+                                              value=int(t_atual["tempo_h"]), key=chave(f"tam{t}_h"))
+                    min_t = c3.number_input("+ minutos", min_value=0, max_value=59, step=5,
+                                            value=int(round((t_atual["tempo_h"] - int(t_atual["tempo_h"])) * 60)) % 60,
+                                            key=chave(f"tam{t}_m"))
+                    preco_t = c4.number_input("Preço (R$)", min_value=0.0, step=0.50, format="%.2f",
+                                              value=float(t_atual["preco_venda"]), key=chave(f"tam{t}_p"),
+                                              help="Preço de venda direta deste tamanho. 0 = usar o preço "
+                                                   "sugerido (tabela Custo e preço por variação).")
+                tamanhos.append({"tamanho": nome_t.strip(), "medidas": medidas_t.strip(),
+                                 "gramas_total": gramas_t, "tempo_h": horas_t + min_t / 60,
+                                 "preco_manual": preco_t})
+            nomes_tam = [t["tamanho"] for t in tamanhos]
+            if any(not n for n in nomes_tam):
+                st.warning("Dê um nome a cada tamanho (tamanho sem nome não é salvo).")
+            if len([n for n in nomes_tam if n]) != len(set(n for n in nomes_tam if n)):
+                st.warning("Há tamanhos com o mesmo nome. Use nomes diferentes.")
 
         with st.container(border=True):
             st.markdown("**Fotos de anúncio**")
@@ -170,10 +267,7 @@ def formulario(prefixo, atual=None):
     # ---------------- Coluna da direita: custo e preço ----------------
     with direita:
         tempo_h = horas + minutos / 60
-        para_custo = [{"rotulo": f["rotulo"], "gramas": f["gramas"],
-                       "preco_kg": banco.preco_filamento_kg(f["filamento_codigo"])}
-                      for f in filamentos if f["gramas"] > 0]
-        composicao, custo = precificacao.calcular_custo(para_custo, tempo_h, trabalho, p)
+        composicao, custo = precificacao.calcular_custo(_para_custo(filamentos), tempo_h, trabalho, p)
 
         with st.container(border=True):
             st.markdown("**Custo da peça**")
@@ -209,6 +303,45 @@ def formulario(prefixo, atual=None):
                 preco = sugerido
                 st.metric("Preço de venda direta", f"R$ {banco.br(preco, 2)}")
 
+        # ---------- Custo e preço de cada combinação de cor e tamanho ----------
+        cores_validas = [("Cor padrão", filamentos)] + [(v["nome"], v["filamentos"]) for v in variacoes if v["nome"]]
+        tam_validos = [t for t in tamanhos if t["tamanho"]]
+        for t in tam_validos:   # proporção do consumo em relação ao tamanho padrão (cor padrão)
+            t["fator"] = t["gramas_total"] / gramas if gramas > 0 and t["gramas_total"] > 0 else 1.0
+            t["tempo_usado"] = t["tempo_h"] if t["tempo_h"] > 0 else tempo_h * t["fator"]
+            _, custo_t = precificacao.calcular_custo(_para_custo(filamentos, t["fator"]), t["tempo_usado"],
+                                                     trabalho, p)
+            t["sugerido"] = round(precificacao.preco_venda_direta(custo_t, margem, p), 2)
+            t["preco_venda"] = t["preco_manual"] if t["preco_manual"] > 0 else t["sugerido"]
+        if len(cores_validas) > 1 or tam_validos:
+            linhas = []
+            tamanhos_tab = [{"tamanho": "Tamanho padrão", "fator": 1.0, "tempo_usado": tempo_h,
+                             "preco_venda": preco}] + tam_validos
+            for nome_cor, fil_cor in cores_validas:
+                for t in tamanhos_tab:
+                    _, custo_v = precificacao.calcular_custo(_para_custo(fil_cor, t["fator"]),
+                                                             t["tempo_usado"], trabalho, p)
+                    linhas.append({
+                        "Cor": nome_cor, "Tamanho": t["tamanho"],
+                        "Filamento": sum(f["gramas"] for f in fil_cor) * t["fator"],
+                        "Tempo": t["tempo_usado"], "Custo": custo_v,
+                        "Sugerido": precificacao.preco_venda_direta(custo_v, margem, p),
+                        "Preço": t["preco_venda"],
+                    })
+            with st.container(border=True):
+                st.markdown("**Custo e preço por variação**")
+                st.dataframe(linhas, hide_index=True, width="stretch", column_config={
+                    "Filamento": st.column_config.NumberColumn(format="%.1f g"),
+                    "Tempo": st.column_config.NumberColumn(format="%.2f h"),
+                    "Custo": st.column_config.NumberColumn(format="R$ %.2f"),
+                    "Sugerido": st.column_config.NumberColumn("Sugerido", format="R$ %.2f",
+                                                              help="Preço sugerido de venda direta com a margem acima"),
+                    "Preço": st.column_config.NumberColumn("Preço de venda", format="R$ %.2f",
+                                                           help="Preço do tamanho (o mesmo para todas as cores)"),
+                })
+                st.caption("O preço de venda é por tamanho e vale para todas as cores. Para definir o preço "
+                           "de um tamanho, preencha o campo Preço dele (0 = usar o sugerido).")
+
     dados = {
         "nome": nome.strip(), "categoria": categoria, "material": material, "cor": cor.strip(),
         # Campos de resumo no produto: filamento principal (o 1º) e total de gramas por peça.
@@ -218,7 +351,13 @@ def formulario(prefixo, atual=None):
                         for f in filamentos if f["gramas"] > 0],
         "tempo_impressao_h": round(tempo_h, 4), "tempo_trabalho_min": int(trabalho),
         "margem_pct": margem, "custo": round(custo, 2), "preco_venda": round(preco, 2),
-        "estoque_minimo": int(minimo),
+        "estoque_minimo": int(minimo), "tamanho_padrao": tamanho_padrao.strip(),
+        # Variações (gravadas à parte, nas abas produto_filamentos e produto_tamanhos)
+        "_variacoes": [{"nome": v["nome"], "filamentos": [{"filamento_codigo": f["filamento_codigo"],
+                                                           "gramas": f["gramas"]} for f in v["filamentos"]]}
+                       for v in variacoes if v["nome"]],
+        "_tamanhos": [{k: t[k] for k in ("tamanho", "medidas", "gramas_total", "tempo_h", "preco_venda")}
+                      for t in tam_validos],
     }
     return dados, pedido_fotos
 
@@ -247,9 +386,11 @@ with aba_novo:
             st.error("Informe o nome do produto.")
         else:
             lista_fil = dados.pop("_filamentos")
+            variacoes, tamanhos = dados.pop("_variacoes"), dados.pop("_tamanhos")
             banco.adicionar("produtos", {**dados, "codigo": codigo_novo, "ativo": "Sim",
                                          "criado_em": banco.agora()})
-            banco.salvar_composicao(codigo_novo, lista_fil)
+            banco.salvar_composicao(codigo_novo, lista_fil, variacoes)
+            banco.salvar_tamanhos(codigo_novo, tamanhos)
             erro = fotos_anuncio.aplicar_alteracoes(codigo_novo, dados["nome"], pedido_fotos) \
                 if pedido_fotos["novas"] else None
             atualizar_site()
@@ -281,8 +422,10 @@ with aba_editar:
                 st.error("Informe o nome do produto.")
             else:
                 lista_fil = dados.pop("_filamentos")
+                variacoes, tamanhos = dados.pop("_variacoes"), dados.pop("_tamanhos")
                 banco.atualizar_linha("produtos", "codigo", atual["codigo"], {**dados, "ativo": ativo})
-                banco.salvar_composicao(atual["codigo"], lista_fil)
+                banco.salvar_composicao(atual["codigo"], lista_fil, variacoes)
+                banco.salvar_tamanhos(atual["codigo"], tamanhos)
                 if pedido_fotos["remover_antiga"]:
                     banco.remover_imagem(atual["codigo"])
                 erro = fotos_anuncio.aplicar_alteracoes(atual["codigo"], dados["nome"], pedido_fotos,
@@ -319,16 +462,25 @@ with aba_lista:
         tabela["margem_real"] = (preco - tabela["custo_atual"] - p["embalagem"]) / preco * 100
         tabela["foto"] = tabela["codigo"].map(imagens)
         tabela["filamentos"] = tabela["codigo"].map(banco.descricao_filamentos) if not tabela.empty else []
+        tabela["cores_var"] = tabela["codigo"].map(
+            lambda c: ", ".join(v["nome"] for v in banco.variacoes_cor(c))) if not tabela.empty else []
+        tabela["tamanhos_var"] = tabela.apply(
+            lambda l: ", ".join([str(l["tamanho_padrao"]).strip() or "Padrão"] +
+                                [t["tamanho"] for t in banco.tamanhos_do_produto(l["codigo"])]), axis=1) \
+            if not tabela.empty else []
         qtd_fotos = banco.ler("produto_fotos")["codigo_produto"].value_counts()
         tabela["fotos"] = tabela["codigo"].map(qtd_fotos).fillna(0).astype(int)
 
         st.dataframe(
-            tabela[["foto", "codigo", "nome", "categoria", "cor", "filamentos", "filamento_g", "tempo_impressao_h",
+            tabela[["foto", "codigo", "nome", "categoria", "cor", "cores_var", "tamanhos_var", "filamentos",
+                    "filamento_g", "tempo_impressao_h",
                     "custo_atual", "preco_venda", "margem_real", "fotos", "estoque_minimo", "ativo"]],
             hide_index=True, width="stretch", row_height=60,
             column_config={
                 "foto": st.column_config.ImageColumn("Imagem", width="small"),
-                "codigo": "Código", "nome": "Produto", "categoria": "Categoria", "cor": "Cor",
+                "codigo": "Código", "nome": "Produto", "categoria": "Categoria", "cor": "Cor padrão",
+                "cores_var": st.column_config.TextColumn("Outras cores", help="Variações de cor"),
+                "tamanhos_var": st.column_config.TextColumn("Tamanhos", help="Tamanho padrão e variações"),
                 "filamentos": st.column_config.TextColumn("Filamentos", help="Filamento e gramas por peça"),
                 "filamento_g": st.column_config.NumberColumn("Total", format="%.0f g"),
                 "tempo_impressao_h": st.column_config.NumberColumn("Impressão", format="%.2f h"),
@@ -339,5 +491,6 @@ with aba_lista:
                 "estoque_minimo": st.column_config.NumberColumn("Est. mínimo", format="%d"),
                 "ativo": "Ativo",
             })
-        st.caption("Custo atual = recalculado com os parâmetros de hoje em Configurações. "
+        st.caption("Custo, filamento e tempo da lista são os da cor padrão e do tamanho padrão. "
+                   "Custo atual = recalculado com os parâmetros de hoje em Configurações. "
                    "Se a margem real ficar abaixo do desejado, revise o preço em Editar produto.")

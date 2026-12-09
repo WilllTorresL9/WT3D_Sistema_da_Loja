@@ -125,3 +125,12 @@ def custo_do_produto(linha, p):
     _, total = calcular_custo(filamentos, float(linha["tempo_impressao_h"]),
                               float(linha["tempo_trabalho_min"]), p)
     return total
+
+
+def custo_variacao(linha, cor, tamanho, p):
+    """Custo ATUAL de uma variação do produto (cor e tamanho). Vazios = cor e tamanho padrão.
+    Usa os filamentos da cor e o consumo/tempo do tamanho (veja banco.consumo_variacao)."""
+    c = banco.consumo_variacao(linha["codigo"], cor, tamanho, produto=dict(linha))
+    _, total = calcular_custo(lista_para_custo(c["filamentos"]), c["tempo_h"],
+                              float(linha["tempo_trabalho_min"]), p)
+    return total

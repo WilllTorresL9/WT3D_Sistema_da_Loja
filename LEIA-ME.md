@@ -87,7 +87,7 @@ wt3d-sistema/
 ```
 
 Abas da planilha (criadas sozinhas): `produtos`, `movimentacoes`, `producao`, `imagens`, `filamentos`,
-`mov_filamentos`, `produto_filamentos` (filamentos de cada produto), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
+`mov_filamentos`, `produto_filamentos` (filamentos de cada produto e de cada variação de cor), `produto_tamanhos` (variações de tamanho), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
 
 **Fotos de anúncio:** em **Produtos** (cadastrar ou editar) você adiciona quantas fotos quiser, escolhe a
 **foto de capa** e pode remover fotos. As fotos originais vão para o Google Drive, em
@@ -199,6 +199,27 @@ troca no AMS durante a impressão — e informe, para cada um, o filamento e as 
 filamento já inclui a purga da troca de cor). O custo soma cada filamento pelo seu preço; ao concluir uma
 ordem, **cada filamento** sai do seu estoque; a previsão de consumo da fila também é feita por filamento.
 Produtos cadastrados antes desta versão (um filamento só) continuam funcionando sem recadastro.
+
+### Categorias novas
+No campo **Categoria** do cadastro, escolha uma da lista ou **digite o nome de uma nova e tecle Enter**.
+A categoria fica gravada no produto e passa a aparecer na lista para os próximos cadastros.
+
+### Variações de cor
+Abaixo da cor padrão, em **Variações de cor**, informe quantas cores a mais o produto tem. Cada variação
+tem um nome (ex.: Vermelho) e seus próprios **filamentos e gramas por peça**, no mesmo formato da cor
+padrão. Na **ordem de produção** você escolhe a cor: o custo, a previsão de consumo da fila, o aviso de
+falta e a **baixa de filamento** ao concluir seguem os filamentos dessa cor.
+
+### Variações de tamanho
+Cada produto tem um **tamanho padrão** (campo "Tamanho padrão (medidas)"), usado quando o produto não
+tem variação ou quando a ordem não escolhe um tamanho. Em **Variações de tamanho**, cada tamanho tem
+nome, medidas, **consumo total (g)** e **tempo de impressão** do Bambu Studio (na cor padrão) e o
+**preço de venda** (0 = usar o sugerido). Nas outras cores, as gramas de cada filamento são ajustadas na
+mesma proporção (ex.: tamanho com 45 g sobre 20 g do padrão = 2,25 vezes o consumo de cada filamento).
+A tabela **Custo e preço por variação** mostra o custo e o preço de cada combinação de cor e tamanho.
+Na ordem de produção, o tamanho escolhido define o tempo no cronograma e o filamento baixado.
+A entrada no estoque de produtos acabados continua por produto; a cor e o tamanho ficam anotados na
+movimentação (coluna `variacao`).
 
 ## 9. Identidade visual (Versão 1.0)
 
