@@ -48,7 +48,9 @@ COLUNAS = {
     "produtos": ["codigo", "nome", "categoria", "material", "cor", "tempo_impressao_h",
                  "filamento_g", "custo", "preco_venda", "estoque_minimo", "ativo", "criado_em",
                  "filamento_codigo", "tempo_trabalho_min", "margem_pct", "tamanho_padrao"],
-    "movimentacoes": ["data", "codigo", "tipo", "quantidade", "origem", "observacao", "variacao"],
+    # variacao = texto para leitura ("Vermelho · Grande"); cor/tamanho vazios = padrão do produto
+    "movimentacoes": ["data", "codigo", "tipo", "quantidade", "origem", "observacao", "variacao",
+                      "cor", "tamanho"],
     # cor / tamanho vazios = cor padrão / tamanho padrão do produto
     "producao": ["id", "codigo", "quantidade", "prioridade", "data_prevista", "status",
                  "observacao", "criado_em", "concluido_em", "iniciado_em", "cliente", "cor", "tamanho"],
@@ -76,7 +78,7 @@ COLUNAS = {
              "descricao", "detalhes", "cores", "imagem", "destaque", "personalizavel", "atualizado_em"],
     # Catálogo PÚBLICO lido pelo site (gerado automaticamente — não editar à mão)
     "catalogo_site": ["codigo", "nome", "categorias", "preco", "descricao", "detalhes", "cores",
-                      "imagem", "destaque", "personalizavel", "ativo", "fotos"],
+                      "imagem", "destaque", "personalizavel", "ativo", "fotos", "tamanhos"],
 }
 
 # Colunas que são números (todas as outras são texto)
@@ -548,6 +550,21 @@ def consumo_variacao(codigo, cor="", tamanho="", produto=None):
             "gramas": sum(f["gramas"] for f in escalados)}
 
 
+def opcoes_variacao(codigo):
+    """Listas de opções de cor e de tamanho do produto para as telas: rótulo -> valor gravado ('' = padrão).
+    Ex.: {'Cor padrão (Branco)': '', 'Vermelho': 'Vermelho'}, {'Tamanho padrão (8 cm)': '', 'Grande (12 cm)': 'Grande'}"""
+    prods = ler("produtos")
+    item = prods[prods["codigo"] == codigo]
+    cor_padrao = str(item["cor"].iloc[0]).strip() if not item.empty else ""
+    tam_padrao = str(item["tamanho_padrao"].iloc[0]).strip() if not item.empty else ""
+    cores = {f"Cor padrão{f' ({cor_padrao})' if cor_padrao else ''}": ""}
+    cores.update({v["nome"]: v["nome"] for v in variacoes_cor(codigo)})
+    tamanhos = {f"Tamanho padrão{f' ({tam_padrao})' if tam_padrao else ''}": ""}
+    tamanhos.update({(f"{t['tamanho']} ({t['medidas']})" if t["medidas"] else t["tamanho"]): t["tamanho"]
+                     for t in tamanhos_do_produto(codigo)})
+    return cores, tamanhos
+
+
 def texto_variacao(cor="", tamanho=""):
     """Texto curto da variação para tabelas. Ex.: 'Azul · G' / 'Padrão'."""
     partes = [p for p in (str(cor or "").strip(), str(tamanho or "").strip()) if p]
@@ -590,6 +607,52 @@ def tabela_estoque():
     produtos["valor_estoque"] = produtos["saldo"] * produtos["custo"]
     produtos["foto"] = produtos["codigo"].map(imagens_por_codigo())
     return produtos
+
+
+def saldo_variacao(codigo, cor="", tamanho=""):
+    """Saldo de peças prontas de UMA variação (cor e tamanho; vazios = padrão)."""
+    mov = ler("movimentacoes")
+    mov = mov[(mov["codigo"] == codigo) & (mov["cor"].astype(str).str.strip() == str(cor or "").strip())
+              & (mov["tamanho"].astype(str).str.strip() == str(tamanho or "").strip())]
+    return int(mov["quantidade"].where(mov["tipo"] == "Entrada", -mov["quantidade"]).sum())
+
+
+def tabela_estoque_variacoes():
+    """Saldo de peças prontas por produto, cor e tamanho.
+    Mostra todas as combinações cadastradas (cor padrão + variações × tamanho padrão + variações)
+    e também combinações antigas que ainda tenham saldo ou ordem na fila."""
+    produtos = ler("produtos")
+    produtos = produtos[produtos["ativo"] != "Não"].drop_duplicates("codigo", keep="last")
+
+    mov = ler("movimentacoes")
+    for col in ("cor", "tamanho"):
+        mov[col] = mov[col].astype(str).str.strip()
+    mov["qtd"] = mov["quantidade"].where(mov["tipo"] == "Entrada", -mov["quantidade"])
+    saldo = mov.groupby(["codigo", "cor", "tamanho"])["qtd"].sum()
+
+    producao = ler("producao")
+    abertas = producao[producao["status"].isin(STATUS_ABERTOS)].copy()
+    for col in ("cor", "tamanho"):
+        abertas[col] = abertas[col].astype(str).str.strip()
+    fila = abertas.groupby(["codigo", "cor", "tamanho"])["quantidade"].sum()
+
+    linhas = []
+    for p in produtos.itertuples():
+        cores, tamanhos = opcoes_variacao(p.codigo)
+        combinacoes = [(cr, cv, tr, tv) for cr, cv in cores.items() for tr, tv in tamanhos.items()]
+        conhecidas = {(cv, tv) for _, cv, _, tv in combinacoes}
+        # combinações que não existem mais no cadastro, mas ainda têm saldo ou ordem aberta
+        extras = {(c, t) for (cod, c, t) in list(saldo.index) + list(fila.index) if cod == p.codigo} - conhecidas
+        combinacoes += [(c or "Cor padrão", c, (t or "Tamanho padrão") + " (fora do cadastro)", t) for c, t in sorted(extras)]
+        for cor_rot, cor_val, tam_rot, tam_val in combinacoes:
+            linhas.append({
+                "codigo": p.codigo, "nome": p.nome, "cor": cor_val, "tamanho": tam_val,
+                "cor_rotulo": cor_rot, "tamanho_rotulo": tam_rot,
+                "saldo": int(saldo.get((p.codigo, cor_val, tam_val), 0)),
+                "em_producao": int(fila.get((p.codigo, cor_val, tam_val), 0)),
+            })
+    return pd.DataFrame(linhas, columns=["codigo", "nome", "cor", "tamanho", "cor_rotulo", "tamanho_rotulo",
+                                         "saldo", "em_producao"])
 
 
 def tabela_producao():
@@ -663,6 +726,7 @@ def atualizar_status_ordem(id_ordem, novo_status):
         adicionar("movimentacoes", {
             "data": agora(), "codigo": codigo, "tipo": "Entrada", "quantidade": quantidade,
             "origem": "Produção", "observacao": f"Ordem {id_ordem}", "variacao": texto_variacao(cor, tamanho),
+            "cor": cor, "tamanho": tamanho,
         })
         # 2) Baixa de CADA filamento da cor/tamanho da ordem (gramas × quantidade × (1 + perda)).
         #    Filamento "padrão" (sem cadastro) não tem estoque, então não gera baixa.
@@ -874,6 +938,26 @@ def _juntar(texto):
     return "; ".join(itens)
 
 
+def _tamanhos_site(linha, preco_padrao):
+    """Tamanhos do produto para o site, no formato 'Nome (medidas)=preço; ...'.
+    O primeiro é o tamanho padrão (com o preço do catálogo). Vazio quando o produto não tem variação de
+    tamanho. Produto 'Sob consulta' vai sem preços (o site mostra 'Sob consulta')."""
+    tamanhos = tamanhos_do_produto(linha.codigo)
+    if not tamanhos:
+        return ""
+
+    def limpo(texto):
+        return str(texto).replace(";", ",").replace("=", "-").strip()
+
+    padrao = limpo(linha.tamanho_padrao)
+    itens = [f"Padrão{f' ({padrao})' if padrao else ''}={preco_padrao}"]
+    for t in tamanhos:
+        rotulo = limpo(t["tamanho"]) + (f" ({limpo(t['medidas'])})" if str(t["medidas"]).strip() else "")
+        preco = "" if linha.preco_modo == "Sob consulta" or t["preco_venda"] <= 0 else f"{t['preco_venda']:.2f}"
+        itens.append(f"{rotulo}={preco}")
+    return "; ".join(itens)
+
+
 def montar_catalogo_site():
     """Monta a tabela do catálogo público (sem gravar): só produtos ATIVOS e marcados para PUBLICAR.
     O preço sai do cadastro do produto (venda direta), de um preço próprio do site ou fica 'Sob consulta'."""
@@ -881,7 +965,7 @@ def montar_catalogo_site():
     produtos = produtos[produtos["ativo"] != "Não"].drop_duplicates("codigo", keep="last")
     site = ler("site").drop_duplicates("codigo", keep="last")
     site = site[site["publicar"] == "Sim"]
-    tabela = site.merge(produtos[["codigo", "nome", "preco_venda"]], on="codigo", how="inner")
+    tabela = site.merge(produtos[["codigo", "nome", "preco_venda", "tamanho_padrao"]], on="codigo", how="inner")
     fotos = imagens_por_codigo()
 
     linhas = []
@@ -905,6 +989,7 @@ def montar_catalogo_site():
             "destaque": "SIM" if l.destaque == "Sim" else "NAO",
             "personalizavel": "SIM" if l.personalizavel == "Sim" else "NAO", "ativo": "SIM",
             "fotos": " | ".join(anuncio),   # todas as fotos (o site mostra a galeria na janela do produto)
+            "tamanhos": _tamanhos_site(l, preco),
         })
     return pd.DataFrame(linhas, columns=COLUNAS["catalogo_site"])
 

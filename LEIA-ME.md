@@ -218,8 +218,19 @@ nome, medidas, **consumo total (g)** e **tempo de impressão** do Bambu Studio (
 mesma proporção (ex.: tamanho com 45 g sobre 20 g do padrão = 2,25 vezes o consumo de cada filamento).
 A tabela **Custo e preço por variação** mostra o custo e o preço de cada combinação de cor e tamanho.
 Na ordem de produção, o tamanho escolhido define o tempo no cronograma e o filamento baixado.
-A entrada no estoque de produtos acabados continua por produto; a cor e o tamanho ficam anotados na
-movimentação (coluna `variacao`).
+
+### Estoque por cor e tamanho
+Em **Estoque › Produtos acabados**, a aba **Saldo por cor e tamanho** mostra quantas peças prontas existem
+de cada combinação (e quantas estão na fila). A entrada de uma ordem concluída vai para a cor e o tamanho
+da ordem. Em **Registrar entrada ou saída** você escolhe a cor e o tamanho; o sistema mostra o saldo dessa
+variação e não deixa sair mais peças do que existem nela. O saldo por produto (primeira aba) é a soma de
+todas as variações. Movimentações antigas, sem cor e tamanho, contam como cor padrão e tamanho padrão.
+O estoque mínimo e as sugestões de reposição continuam por produto.
+
+### Tamanhos no site
+O catálogo do site leva a coluna `tamanhos` (ex.: `Padrão (8 cm)=34.90; Grande (12 cm)=49.90`): o
+tamanho padrão com o preço do catálogo e cada variação com o seu preço. O site (v08 em diante) mostra o
+campo Tamanho na página do produto e "a partir de" no cartão.
 
 ## 9. Identidade visual (Versão 1.0)
 

@@ -33,16 +33,8 @@ abertas = banco.ordenar_fila(producao[producao["status"].isin(banco.STATUS_ABERT
 opcoes = banco.opcoes_produtos(estoque)
 
 def opcoes_variacao(codigo):
-    """Listas de opções de cor e de tamanho do produto: rótulo -> valor gravado ('' = padrão)."""
-    item = estoque[estoque["codigo"] == codigo]
-    cor_padrao = str(item["cor"].iloc[0]).strip() if not item.empty else ""
-    tam_padrao = str(item["tamanho_padrao"].iloc[0]).strip() if not item.empty else ""
-    cores = {f"Cor padrão{f' ({cor_padrao})' if cor_padrao else ''}": ""}
-    cores.update({v["nome"]: v["nome"] for v in banco.variacoes_cor(codigo)})
-    tamanhos = {f"Tamanho padrão{f' ({tam_padrao})' if tam_padrao else ''}": ""}
-    tamanhos.update({(f"{t['tamanho']} ({t['medidas']})" if t["medidas"] else t["tamanho"]): t["tamanho"]
-                     for t in banco.tamanhos_do_produto(codigo)})
-    return cores, tamanhos
+    """Opções de cor e tamanho do produto (rótulo -> valor gravado; '' = padrão)."""
+    return banco.opcoes_variacao(codigo)
 
 
 def _posicao(opcoes, valor):
