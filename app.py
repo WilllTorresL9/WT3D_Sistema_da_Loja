@@ -11,11 +11,34 @@ Para rodar no computador:  streamlit run app.py
 """
 
 import hmac
+import importlib
+import os
+import sys
 
 import streamlit as st
 
-import banco
-import interface
+
+def _recarregar_modulos_alterados():
+    """Recarrega os arquivos de apoio do sistema (banco.py, precificacao.py...) quando eles mudam.
+    Motivo: ao publicar uma atualização no GitHub, o Streamlit Cloud executa as páginas novas, mas pode
+    manter na memória a versão antiga desses arquivos (erro AttributeError: função nova "não existe").
+    A ordem importa: banco primeiro, porque os outros dependem dele."""
+    for nome in ("banco", "interface", "precificacao", "fotos_anuncio"):
+        modulo = sys.modules.get(nome)
+        arquivo = getattr(modulo, "__file__", None)
+        if not arquivo or not os.path.exists(arquivo):
+            continue
+        data_arquivo = os.path.getmtime(arquivo)
+        # Versão na memória sem marca (carregada antes desta proteção) ou com data diferente: recarrega
+        if getattr(modulo, "_wt3d_data_arquivo", None) != data_arquivo:
+            modulo = importlib.reload(modulo)
+            modulo._wt3d_data_arquivo = data_arquivo
+
+
+import banco  # noqa: E402
+import interface  # noqa: E402
+
+_recarregar_modulos_alterados()
 
 VERSAO = "1.0"                      # versão oficial de lançamento
 DATA_LANCAMENTO = "07/12/2026"
