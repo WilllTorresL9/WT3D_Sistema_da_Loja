@@ -87,7 +87,7 @@ wt3d-sistema/
 ```
 
 Abas da planilha (criadas sozinhas): `produtos`, `movimentacoes`, `producao`, `imagens`, `filamentos`,
-`mov_filamentos`, `produto_filamentos` (filamentos de cada produto e de cada variação de cor), `produto_tamanhos` (variações de tamanho), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
+`mov_filamentos`, `categorias_site` (categorias do site criadas por você), `produto_filamentos` (filamentos de cada produto e de cada variação de cor), `produto_tamanhos` (variações de tamanho), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
 
 **Fotos de anúncio:** em **Produtos** (cadastrar ou editar) você adiciona quantas fotos quiser, escolhe a
 **foto de capa** e pode remover fotos. As fotos originais vão para o Google Drive, em
@@ -199,6 +199,11 @@ troca no AMS durante a impressão — e informe, para cada um, o filamento e as 
 filamento já inclui a purga da troca de cor). O custo soma cada filamento pelo seu preço; ao concluir uma
 ordem, **cada filamento** sai do seu estoque; a previsão de consumo da fila também é feita por filamento.
 Produtos cadastrados antes desta versão (um filamento só) continuam funcionando sem recadastro.
+
+### Categorias novas no Catálogo do site
+No **Catálogo do site**, digite o nome de uma categoria nova no campo Categorias e tecle Enter. Ao salvar,
+ela fica gravada na aba `categorias_site` e passa a aparecer na lista de **todos os produtos**, mesmo que
+nenhum produto a use no momento. Para tirar uma categoria da lista, apague a linha dela nessa aba.
 
 ### Categorias novas
 No campo **Categoria** do cadastro, escolha uma da lista ou **digite o nome de uma nova e tecle Enter**.

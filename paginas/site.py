@@ -74,13 +74,15 @@ with aba_config:
                 nome_site = st.text_input("Nome no site", value=atual["nome_site"] or produto["nome"],
                                           key=chave("nome"))
                 categorias_salvas = [c.strip() for c in str(atual["categorias"]).split(";") if c.strip()]
-                opcoes_cat = banco.CATEGORIAS_SITE + [c for c in categorias_salvas
-                                                      if c not in banco.CATEGORIAS_SITE]
+                # Padrão + todas as categorias já criadas (em qualquer produto) + as deste produto
+                opcoes_cat = banco.categorias_site()
+                opcoes_cat += [c for c in categorias_salvas if c not in opcoes_cat]
                 categorias = st.multiselect("Categorias (filtros do site)", opcoes_cat,
                                             default=categorias_salvas, key=chave("cat"),
                                             accept_new_options=True,
                                             help="Pode escolher mais de uma. Para criar uma categoria nova, "
-                                                 "digite o nome e tecle Enter.")
+                                                 "digite o nome e tecle Enter: ao salvar, ela fica na lista "
+                                                 "para os próximos produtos.")
                 c1, c2 = st.columns(2)
                 destaque = c1.checkbox("Selo Destaque", value=atual["destaque"] == "Sim", key=chave("dest"),
                                        help="Produtos em destaque aparecem primeiro no site.")
@@ -156,6 +158,7 @@ with aba_config:
             elif publicar and not categorias:
                 st.error("Escolha pelo menos uma categoria para o produto aparecer nos filtros do site.")
             else:
+                banco.registrar_categorias_site(categorias)   # categoria nova fica para os próximos produtos
                 banco.salvar_config_site(codigo, {
                     "publicar": "Sim" if publicar else "Não", "nome_site": nome_site.strip(),
                     "categorias": ";".join(c.strip() for c in categorias), "preco_modo": preco_modo,

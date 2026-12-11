@@ -74,6 +74,8 @@ COLUNAS = {
     "custos_fixos": ["descricao", "valor"],
     "plataformas": ["nome", "taxa_fixa", "comissao_pct", "outras_pct", "faixa_de", "faixa_ate", "ativo"],
     # Configuração de cada produto no site (uso interno do sistema)
+    # Categorias do site criadas pelo usuário (ficam disponíveis para todos os produtos)
+    "categorias_site": ["categoria", "criada_em"],
     "site": ["codigo", "publicar", "nome_site", "categorias", "preco_modo", "preco_site",
              "descricao", "detalhes", "cores", "imagem", "destaque", "personalizavel", "atualizado_em"],
     # Catálogo PÚBLICO lido pelo site (gerado automaticamente — não editar à mão)
@@ -98,6 +100,7 @@ NUMERICAS = {
     "custos_fixos": ["valor"],
     "plataformas": ["taxa_fixa", "comissao_pct", "outras_pct", "faixa_de", "faixa_ate"],
     "site": ["preco_site"],
+    "categorias_site": [],
     "catalogo_site": [],
 }
 
@@ -310,6 +313,26 @@ def proximo_codigo(serie, prefixo, digitos=3):
                             errors="coerce").dropna()
     proximo = int(numeros.max()) + 1 if not numeros.empty else 1
     return f"{prefixo}{proximo:0{digitos}d}"
+
+
+def categorias_site():
+    """Categorias do site para escolher no Catálogo do site: as padrão + as criadas (aba categorias_site)
+    + as que já estão em algum produto. Assim uma categoria criada uma vez aparece para todos os produtos."""
+    criadas = [str(c).strip() for c in ler("categorias_site")["categoria"]]
+    usadas = [c.strip() for valor in ler("site")["categorias"] for c in str(valor).split(";")]
+    extras = [c for c in dict.fromkeys(criadas + sorted(set(usadas))) if c and c not in CATEGORIAS_SITE]
+    return CATEGORIAS_SITE + extras
+
+
+def registrar_categorias_site(categorias):
+    """Guarda na aba categorias_site as categorias que não são padrão e ainda não estão registradas.
+    Comparação sem diferenciar maiúsculas ("geek" = "Geek"), para não criar repetidas."""
+    existentes = {c.lower() for c in CATEGORIAS_SITE} | \
+        {str(c).strip().lower() for c in ler("categorias_site")["categoria"]}
+    for categoria in dict.fromkeys(c.strip() for c in categorias if c and c.strip()):
+        if categoria.lower() not in existentes:
+            adicionar("categorias_site", {"categoria": categoria, "criada_em": agora()})
+            existentes.add(categoria.lower())
 
 
 def categorias_produtos():
