@@ -47,7 +47,9 @@ CATEGORIAS_SITE = ["Natal", "Páscoa", "Geek", "Futebol", "Religioso", "Casa e E
 COLUNAS = {
     "produtos": ["codigo", "nome", "categoria", "material", "cor", "tempo_impressao_h",
                  "filamento_g", "custo", "preco_venda", "estoque_minimo", "ativo", "criado_em",
-                 "filamento_codigo", "tempo_trabalho_min", "margem_pct", "tamanho_padrao"],
+                 "filamento_codigo", "tempo_trabalho_min", "margem_pct", "tamanho_padrao",
+                 # Envio (frete do site): peso já embalado (g) e embalagem "CxLxA" em cm — tamanho padrão
+                 "peso_g", "embalagem_cm"],
     # variacao = texto para leitura ("Vermelho · Grande"); cor/tamanho vazios = padrão do produto
     "movimentacoes": ["data", "codigo", "tipo", "quantidade", "origem", "observacao", "variacao",
                       "cor", "tamanho"],
@@ -60,8 +62,9 @@ COLUNAS = {
     "produto_filamentos": ["codigo_produto", "filamento_codigo", "gramas", "variacao"],
     # Variações de tamanho (o tamanho padrão fica no próprio produto).
     # gramas_total = consumo total na cor padrão; tempo_h = tempo de impressão desse tamanho.
+    # peso_g / embalagem_cm vazios (ou 0) = usa os do tamanho padrão
     "produto_tamanhos": ["codigo_produto", "tamanho", "medidas", "gramas_total", "tempo_h",
-                         "preco_venda", "ordem"],
+                         "preco_venda", "ordem", "peso_g", "embalagem_cm"],
     # Fotos de anúncio de cada produto (o arquivo original fica no Google Drive;
     # aqui ficam o ID do arquivo, o link para o site e uma miniatura para mostrar no sistema)
     "produto_fotos": ["codigo_produto", "arquivo_id", "arquivo_nome", "url", "miniatura", "capa",
@@ -69,7 +72,7 @@ COLUNAS = {
     "filamentos": ["codigo", "material", "cor", "marca", "preco_kg", "peso_rolo_g",
                    "estoque_minimo_g", "ativo", "criado_em"],
     "mov_filamentos": ["data", "codigo", "tipo", "gramas", "origem", "observacao"],
-    "clientes": ["codigo", "nome", "sobrenome", "local", "telefone", "criado_em"],
+    "clientes": ["codigo", "nome", "sobrenome", "local", "telefone", "criado_em", "cpf", "email"],
     "configuracoes": ["chave", "valor"],
     "custos_fixos": ["descricao", "valor"],
     "plataformas": ["nome", "taxa_fixa", "comissao_pct", "outras_pct", "faixa_de", "faixa_ate", "ativo"],
@@ -80,18 +83,36 @@ COLUNAS = {
              "descricao", "detalhes", "cores", "imagem", "destaque", "personalizavel", "atualizado_em"],
     # Catálogo PÚBLICO lido pelo site (gerado automaticamente — não editar à mão)
     "catalogo_site": ["codigo", "nome", "categorias", "preco", "descricao", "detalhes", "cores",
-                      "imagem", "destaque", "personalizavel", "ativo", "fotos", "tamanhos"],
+                      "imagem", "destaque", "personalizavel", "ativo", "fotos", "tamanhos",
+                      # Envio (frete): peso embalado e embalagem do tamanho padrão + de cada tamanho
+                      "peso_g", "embalagem_cm", "envio_tamanhos"],
+    # Pedidos pagos no site — aba PRIVADA (CPF e endereço: nunca publicar na web).
+    # Quem cria as linhas é o site (função do Netlify). O sistema só lê e atualiza as colunas
+    # de acompanhamento (COLUNAS_ACOMPANHAMENTO_PEDIDO). Contrato: claude/especificacao-sistema-vendas-site.md
+    "pedidos_site": ["pedido_id", "data_hora", "status_pagamento", "mp_pagamento_id", "forma_pagamento",
+                     "cliente_nome", "cliente_cpf", "cliente_telefone", "cliente_email",
+                     "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf",
+                     "entrega_tipo", "frete_servico", "frete_valor", "frete_prazo_dias",
+                     "itens", "subtotal", "total", "observacao",
+                     "status_pedido", "ordens", "codigo_rastreio", "atualizado_em"],
 }
+
+# Abas que o SITE também escreve: o sistema nunca reescreve a aba inteira nem reordena o cabeçalho
+ABAS_COMPARTILHADAS = {"pedidos_site"}
+COLUNAS_ACOMPANHAMENTO_PEDIDO = ["status_pedido", "ordens", "codigo_rastreio", "atualizado_em"]
+STATUS_PEDIDO = ["novo", "em_producao", "pronto", "enviado", "retirado", "cancelado"]
+NOMES_STATUS_PEDIDO = {"novo": "Novo", "em_producao": "Em produção", "pronto": "Pronto",
+                       "enviado": "Enviado", "retirado": "Retirado", "cancelado": "Cancelado"}
 
 # Colunas que são números (todas as outras são texto)
 NUMERICAS = {
     "produtos": ["tempo_impressao_h", "filamento_g", "custo", "preco_venda", "estoque_minimo",
-                 "tempo_trabalho_min", "margem_pct"],
+                 "tempo_trabalho_min", "margem_pct", "peso_g"],
     "movimentacoes": ["quantidade"],
     "producao": ["quantidade"],
     "imagens": [],
     "produto_filamentos": ["gramas"],
-    "produto_tamanhos": ["gramas_total", "tempo_h", "preco_venda", "ordem"],
+    "produto_tamanhos": ["gramas_total", "tempo_h", "preco_venda", "ordem", "peso_g"],
     "produto_fotos": ["ordem"],
     "filamentos": ["preco_kg", "peso_rolo_g", "estoque_minimo_g"],
     "mov_filamentos": ["gramas"],
@@ -102,6 +123,7 @@ NUMERICAS = {
     "site": ["preco_site"],
     "categorias_site": [],
     "catalogo_site": [],
+    "pedidos_site": ["frete_valor", "frete_prazo_dias", "subtotal", "total"],
 }
 
 PASTA_LOCAL = "dados"   # pasta usada no modo teste
@@ -131,6 +153,14 @@ PLATAFORMAS_PADRAO = [
     ("Shopee (R$ 100 a R$ 199,99)", 20.00, 14.0, 0.0, 100.0, 199.99, "Sim"),
     ("Shopee (acima de R$ 200)", 26.00, 14.0, 0.0, 200.0, 0.0, "Sim"),
 ]
+# Mercado Pago (vendas pelo site) — taxas consultadas em 13/12/2026 (conferir no app do Mercado Pago,
+# em Seu negócio › Custos). Cartão com recebimento na hora; recebendo em 14 dias = 4,49% e em 30 dias = 3,99%.
+PLATAFORMAS_MERCADO_PAGO = [
+    ("Mercado Pago (site) — Pix", 0.00, 0.99, 0.0, 0.0, 0.0, "Sim"),
+    ("Mercado Pago (site) — Cartão de crédito", 0.00, 4.98, 0.0, 0.0, 0.0, "Sim"),
+    ("Mercado Pago (site) — Boleto", 3.99, 0.0, 0.0, 0.0, 0.0, "Sim"),
+]
+PLATAFORMAS_PADRAO = PLATAFORMAS_PADRAO + PLATAFORMAS_MERCADO_PAGO
 
 
 # =====================================================================
@@ -204,8 +234,19 @@ def _aba(nome):
     # Aba de versão antiga com menos colunas: amplia a grade (o Google não grava fora dela)
     if aba.col_count < len(COLUNAS[nome]):
         aba.add_cols(len(COLUNAS[nome]) - aba.col_count)
+    cabecalho = aba.row_values(1)
+    if nome in ABAS_COMPARTILHADAS:
+        # Aba escrita também pelo site: só cria o cabeçalho se ele não existir e acrescenta no FINAL as
+        # colunas que faltarem. Nunca reordena nem apaga colunas (o site encontra as colunas pelo nome).
+        faltando = [c for c in COLUNAS[nome] if c not in cabecalho]
+        if faltando:
+            novo = cabecalho + faltando
+            if aba.col_count < len(novo):
+                aba.add_cols(len(novo) - aba.col_count)
+            aba.update(values=[novo], range_name="A1")
+        return aba
     # Garante o cabeçalho certo na linha 1 (também atualiza abas de versões antigas)
-    if aba.row_values(1) != COLUNAS[nome]:
+    if cabecalho != COLUNAS[nome]:
         aba.update(values=[COLUNAS[nome]], range_name="A1")
     return aba
 
@@ -261,7 +302,10 @@ def adicionar(nome, registro):
 
 
 def salvar_tudo(nome, df):
-    """Regrava a aba inteira (usado quando editamos linhas que já existiam)."""
+    """Regrava a aba inteira (usado quando editamos linhas que já existiam).
+    Não vale para abas compartilhadas com o site (pedidos_site): use atualizar_pedido_site."""
+    if nome in ABAS_COMPARTILHADAS:
+        raise ValueError(f"A aba {nome} é compartilhada com o site e não pode ser regravada inteira.")
     df = df.reindex(columns=COLUNAS[nome]).fillna("")
     if usando_google_sheets():
         aba = _aba(nome)
@@ -313,6 +357,31 @@ def proximo_codigo(serie, prefixo, digitos=3):
                             errors="coerce").dropna()
     proximo = int(numeros.max()) + 1 if not numeros.empty else 1
     return f"{prefixo}{proximo:0{digitos}d}"
+
+
+def ler_embalagem(texto):
+    """Lê as medidas da embalagem escritas como '15x10x8', '15,5 x 10 x 8' ou '15 X 10 X 8'.
+    Devolve (comprimento, largura, altura) em cm; (0, 0, 0) se faltar alguma medida."""
+    import re
+    numeros = re.findall(r"\d+(?:[.,]\d+)?", str(texto or ""))
+    if len(numeros) != 3:
+        return 0.0, 0.0, 0.0
+    medidas = tuple(float(n.replace(",", ".")) for n in numeros)
+    return medidas if all(m > 0 for m in medidas) else (0.0, 0.0, 0.0)
+
+
+def texto_embalagem(comprimento, largura, altura):
+    """Grava as medidas no formato do site: 'CxLxA' em cm, com ponto decimal. Ex.: '15.5x10x8'.
+    Devolve '' se alguma medida for zero (= sem dados de envio)."""
+    medidas = [float(comprimento or 0), float(largura or 0), float(altura or 0)]
+    if not all(m > 0 for m in medidas):
+        return ""
+    return "x".join(f"{round(m, 1):g}" for m in medidas)
+
+
+def tem_dados_envio(peso_g, embalagem_cm):
+    """True quando o produto tem peso embalado e as 3 medidas da embalagem (o site pode vender)."""
+    return float(peso_g or 0) > 0 and bool(texto_embalagem(*ler_embalagem(embalagem_cm)))
 
 
 def categorias_site():
@@ -382,6 +451,10 @@ def plataformas():
     df = ler("plataformas")
     if df.empty:
         df = pd.DataFrame(PLATAFORMAS_PADRAO, columns=COLUNAS["plataformas"])
+    elif not df["nome"].astype(str).str.contains("Mercado Pago", case=False).any():
+        # Lista salva antes do Mercado Pago: acrescenta as 3 linhas (para não usar, marque Ativo = Não)
+        df = pd.concat([df, pd.DataFrame(PLATAFORMAS_MERCADO_PAGO, columns=COLUNAS["plataformas"])],
+                       ignore_index=True)
     return df
 
 
@@ -396,6 +469,61 @@ def opcoes_clientes():
     for l in clientes.itertuples():
         opcoes[f"{l.codigo} — {l.nome} {l.sobrenome}".strip()] = l.codigo
     return opcoes
+
+
+def so_digitos(texto, tamanho=0):
+    """Só os números do texto. Com 'tamanho', recompõe zeros à esquerda perdidos (ex.: CPF que virou
+    número na planilha: 1234567890 -> 01234567890)."""
+    import re
+    digitos = re.sub(r"\D", "", str(texto or ""))
+    if digitos.endswith("0") and str(texto).strip().endswith(".0"):   # '1234567890.0' lido como número
+        digitos = digitos[:-1]
+    return digitos.zfill(tamanho) if (tamanho and digitos) else digitos
+
+
+def buscar_cliente(cpf="", telefone=""):
+    """Procura o cliente pelo CPF; se não achar, pelo telefone (só os números). Devolve o código ou ''."""
+    clientes = ler("clientes")
+    cpf, tel = so_digitos(cpf, 11), so_digitos(telefone)
+    if cpf:
+        achado = clientes[clientes["cpf"].map(lambda v: so_digitos(v, 11)) == cpf]
+        if not achado.empty:
+            return achado["codigo"].iloc[0]
+    if len(tel) >= 10:
+        # compara pelos últimos 10/11 dígitos (com ou sem 55 na frente)
+        fim = tel[-11:] if len(tel) >= 11 else tel
+        achado = clientes[clientes["telefone"].map(lambda v: so_digitos(v).endswith(fim) and len(so_digitos(v)) >= 10)]
+        if not achado.empty:
+            return achado["codigo"].iloc[0]
+    return ""
+
+
+def cliente_do_pedido(pedido):
+    """Cliente do pedido do site: acha pelo CPF ou telefone; se não existir, cadastra
+    (nome, sobrenome, telefone, cidade/UF, CPF e e-mail). Devolve (codigo, criado_agora)."""
+    codigo = buscar_cliente(pedido["cliente_cpf"], pedido["cliente_telefone"])
+    if codigo:
+        # completa CPF/e-mail que ainda não estavam no cadastro
+        clientes = ler("clientes")
+        atual = clientes[clientes["codigo"] == codigo].iloc[0]
+        campos = {}
+        if not so_digitos(atual["cpf"]) and so_digitos(pedido["cliente_cpf"]):
+            campos["cpf"] = so_digitos(pedido["cliente_cpf"], 11)
+        if not str(atual["email"]).strip() and str(pedido["cliente_email"]).strip():
+            campos["email"] = str(pedido["cliente_email"]).strip()
+        if campos:
+            atualizar_linha("clientes", "codigo", codigo, campos)
+        return codigo, False
+    partes = str(pedido["cliente_nome"]).strip().split()
+    cidade_uf = " / ".join(p for p in (str(pedido["cidade"]).strip(), str(pedido["uf"]).strip()) if p)
+    codigo = proximo_codigo(ler("clientes")["codigo"], "C")
+    adicionar("clientes", {
+        "codigo": codigo, "nome": partes[0] if partes else "Cliente do site",
+        "sobrenome": " ".join(partes[1:]), "local": cidade_uf,
+        "telefone": str(pedido["cliente_telefone"]).strip(), "criado_em": agora(),
+        "cpf": so_digitos(pedido["cliente_cpf"], 11), "email": str(pedido["cliente_email"]).strip(),
+    })
+    return codigo, True
 
 
 def nomes_clientes():
@@ -527,7 +655,8 @@ def tamanhos_do_produto(codigo):
     tam = ler("produto_tamanhos")
     tam = tam[(tam["codigo_produto"] == codigo) & (tam["tamanho"].astype(str).str.strip() != "")]
     return [{"tamanho": l.tamanho, "medidas": l.medidas, "gramas_total": float(l.gramas_total),
-             "tempo_h": float(l.tempo_h), "preco_venda": float(l.preco_venda)}
+             "tempo_h": float(l.tempo_h), "preco_venda": float(l.preco_venda),
+             "peso_g": int(l.peso_g), "embalagem_cm": texto_embalagem(*ler_embalagem(l.embalagem_cm))}
             for l in tam.sort_values("ordem").itertuples()]
 
 
@@ -539,7 +668,9 @@ def salvar_tamanhos(codigo, lista):
                            "medidas": str(t.get("medidas", "")).strip(),
                            "gramas_total": round(float(t["gramas_total"]), 1),
                            "tempo_h": round(float(t["tempo_h"]), 4),
-                           "preco_venda": round(float(t.get("preco_venda", 0)), 2), "ordem": i + 1}
+                           "preco_venda": round(float(t.get("preco_venda", 0)), 2), "ordem": i + 1,
+                           "peso_g": int(t.get("peso_g", 0) or 0),
+                           "embalagem_cm": texto_embalagem(*ler_embalagem(t.get("embalagem_cm", "")))}
                           for i, t in enumerate(lista) if str(t["tamanho"]).strip()],
                          columns=COLUNAS["produto_tamanhos"])
     salvar_tudo("produto_tamanhos", pd.concat([tam, novas], ignore_index=True))
@@ -961,23 +1092,55 @@ def _juntar(texto):
     return "; ".join(itens)
 
 
+def _limpo_site(texto):
+    """Tira do texto os sinais que separam os campos no catálogo (; = |)."""
+    return str(texto).replace(";", ",").replace("=", "-").replace("|", "/").strip()
+
+
+def rotulos_tamanhos_site(codigo, tamanho_padrao=None):
+    """Rótulos dos tamanhos como aparecem no site: [('Padrão (8 cm)', None), ('Grande (12 cm)', {tamanho}), ...].
+    O primeiro é o tamanho padrão (None). Lista vazia quando o produto não tem variação de tamanho.
+    São os MESMOS rótulos das colunas tamanhos e envio_tamanhos e dos pedidos do site."""
+    tamanhos = tamanhos_do_produto(codigo)
+    if not tamanhos:
+        return []
+    if tamanho_padrao is None:
+        prods = ler("produtos")
+        achado = prods[prods["codigo"] == codigo]
+        tamanho_padrao = achado["tamanho_padrao"].iloc[0] if not achado.empty else ""
+    padrao = _limpo_site(tamanho_padrao)
+    rotulos = [(f"Padrão{f' ({padrao})' if padrao else ''}", None)]
+    for t in tamanhos:
+        rotulo = _limpo_site(t["tamanho"]) + (f" ({_limpo_site(t['medidas'])})" if str(t["medidas"]).strip() else "")
+        rotulos.append((rotulo, t))
+    return rotulos
+
+
 def _tamanhos_site(linha, preco_padrao):
     """Tamanhos do produto para o site, no formato 'Nome (medidas)=preço; ...'.
     O primeiro é o tamanho padrão (com o preço do catálogo). Vazio quando o produto não tem variação de
     tamanho. Produto 'Sob consulta' vai sem preços (o site mostra 'Sob consulta')."""
-    tamanhos = tamanhos_do_produto(linha.codigo)
-    if not tamanhos:
-        return ""
+    itens = []
+    for rotulo, t in rotulos_tamanhos_site(linha.codigo, linha.tamanho_padrao):
+        if t is None:
+            itens.append(f"{rotulo}={preco_padrao}")
+        else:
+            preco = "" if linha.preco_modo == "Sob consulta" or t["preco_venda"] <= 0 else f"{t['preco_venda']:.2f}"
+            itens.append(f"{rotulo}={preco}")
+    return "; ".join(itens)
 
-    def limpo(texto):
-        return str(texto).replace(";", ",").replace("=", "-").strip()
 
-    padrao = limpo(linha.tamanho_padrao)
-    itens = [f"Padrão{f' ({padrao})' if padrao else ''}={preco_padrao}"]
-    for t in tamanhos:
-        rotulo = limpo(t["tamanho"]) + (f" ({limpo(t['medidas'])})" if str(t["medidas"]).strip() else "")
-        preco = "" if linha.preco_modo == "Sob consulta" or t["preco_venda"] <= 0 else f"{t['preco_venda']:.2f}"
-        itens.append(f"{rotulo}={preco}")
+def _envio_tamanhos_site(linha):
+    """Envio de cada tamanho para o site: 'Padrão (8 cm)=180|15x10x8; Grande (12 cm)=320|20x15x12'.
+    Tamanho sem peso ou sem embalagem usa os do tamanho padrão; sem dados nem no padrão = 'Rótulo=' (vazio).
+    Vazio quando o produto não tem variação de tamanho."""
+    peso_padrao = int(linha.peso_g or 0)
+    emb_padrao = texto_embalagem(*ler_embalagem(linha.embalagem_cm))
+    itens = []
+    for rotulo, t in rotulos_tamanhos_site(linha.codigo, linha.tamanho_padrao):
+        peso = (t["peso_g"] if t and t["peso_g"] > 0 else peso_padrao)
+        emb = (t["embalagem_cm"] if t and t["embalagem_cm"] else emb_padrao)
+        itens.append(f"{rotulo}={peso}|{emb}" if peso > 0 and emb else f"{rotulo}=")
     return "; ".join(itens)
 
 
@@ -988,7 +1151,8 @@ def montar_catalogo_site():
     produtos = produtos[produtos["ativo"] != "Não"].drop_duplicates("codigo", keep="last")
     site = ler("site").drop_duplicates("codigo", keep="last")
     site = site[site["publicar"] == "Sim"]
-    tabela = site.merge(produtos[["codigo", "nome", "preco_venda", "tamanho_padrao"]], on="codigo", how="inner")
+    tabela = site.merge(produtos[["codigo", "nome", "preco_venda", "tamanho_padrao", "peso_g", "embalagem_cm"]],
+                        on="codigo", how="inner")
     fotos = imagens_por_codigo()
 
     linhas = []
@@ -1013,6 +1177,10 @@ def montar_catalogo_site():
             "personalizavel": "SIM" if l.personalizavel == "Sim" else "NAO", "ativo": "SIM",
             "fotos": " | ".join(anuncio),   # todas as fotos (o site mostra a galeria na janela do produto)
             "tamanhos": _tamanhos_site(l, preco),
+            # Envio (frete): vazio = produto sem dados de envio (o site mostra "Consultar pelo WhatsApp")
+            "peso_g": int(l.peso_g) if l.peso_g > 0 else "",
+            "embalagem_cm": texto_embalagem(*ler_embalagem(l.embalagem_cm)),
+            "envio_tamanhos": _envio_tamanhos_site(l),
         })
     return pd.DataFrame(linhas, columns=COLUNAS["catalogo_site"])
 
@@ -1040,3 +1208,142 @@ def mostrar_aviso():
         st.success(st.session_state.pop("aviso"))
     if "aviso_erro" in st.session_state:
         st.error(st.session_state.pop("aviso_erro"))
+
+
+# =====================================================================
+# PEDIDOS DO SITE (aba privada pedidos_site — escrita pelo site, acompanhada pelo sistema)
+# =====================================================================
+
+def pedidos_site():
+    """Pedidos do site, mais novos primeiro. CPF e CEP voltam com os zeros à esquerda.
+    status_pedido vazio conta como 'novo' (pedido recém-gravado pelo site)."""
+    pedidos = ler("pedidos_site")
+    pedidos = pedidos[pedidos["pedido_id"].astype(str).str.strip() != ""].copy()
+    pedidos["cliente_cpf"] = pedidos["cliente_cpf"].map(lambda v: so_digitos(v, 11))
+    pedidos["cep"] = pedidos["cep"].map(lambda v: so_digitos(v, 8))
+    pedidos["status_pagamento"] = pedidos["status_pagamento"].astype(str).str.strip().str.lower()
+    pedidos["status_pedido"] = pedidos["status_pedido"].astype(str).str.strip().str.lower().replace("", "novo")
+    return pedidos.sort_values(["data_hora", "pedido_id"], ascending=False)
+
+
+def pedidos_aguardando():
+    """Pedidos pagos (aprovado) que ainda estão 'novo' — precisam de produção ou separação."""
+    pedidos = pedidos_site()
+    return pedidos[(pedidos["status_pagamento"] == "aprovado") & (pedidos["status_pedido"] == "novo")]
+
+
+def itens_do_pedido(pedido):
+    """Itens do pedido (coluna itens, em JSON). Devolve lista de dicionários; lista vazia se o texto estiver
+    com erro. Cada item: codigo, nome, cor, tamanho, qtd, preco_unit."""
+    import json
+    try:
+        itens = json.loads(str(pedido["itens"]) or "[]")
+    except ValueError:
+        return []
+    saida = []
+    for item in itens if isinstance(itens, list) else []:
+        saida.append({
+            "codigo": str(item.get("codigo", "")).strip(), "nome": str(item.get("nome", "")).strip(),
+            "cor": str(item.get("cor", "") or "").strip(), "tamanho": str(item.get("tamanho", "") or "").strip(),
+            "qtd": int(float(item.get("qtd", 1) or 1)), "preco_unit": float(item.get("preco_unit", 0) or 0),
+        })
+    return saida
+
+
+def cor_do_site(codigo, cor):
+    """Converte a cor escolhida no site para a variação do sistema ('' = cor padrão).
+    Vale o nome igual a uma variação de cor (sem diferenciar maiúsculas); o resto é a cor padrão."""
+    cor = str(cor or "").strip().lower()
+    for v in variacoes_cor(codigo):
+        if v["nome"].strip().lower() == cor:
+            return v["nome"]
+    return ""
+
+
+def tamanho_do_site(codigo, rotulo):
+    """Converte o rótulo de tamanho do site ('Grande (12 cm)') para a variação do sistema ('' = padrão)."""
+    rotulo = str(rotulo or "").strip().lower()
+    if not rotulo:
+        return ""
+    for texto, t in rotulos_tamanhos_site(codigo):
+        if t is not None and (texto.lower() == rotulo or t["tamanho"].strip().lower() == rotulo):
+            return t["tamanho"]
+    for texto, t in rotulos_tamanhos_site(codigo):   # último recurso: o rótulo começa pelo nome do tamanho
+        if t is not None and rotulo.startswith(t["tamanho"].strip().lower()):
+            return t["tamanho"]
+    return ""
+
+
+def atualizar_pedido_site(pedido_id, campos):
+    """Atualiza SÓ as colunas de acompanhamento de UM pedido (status_pedido, ordens, codigo_rastreio),
+    célula por célula, sem regravar a aba (o site pode estar gravando outro pedido ao mesmo tempo).
+    atualizado_em é preenchido sozinho."""
+    campos = {c: v for c, v in campos.items() if c in COLUNAS_ACOMPANHAMENTO_PEDIDO}
+    campos["atualizado_em"] = agora()
+    if usando_google_sheets():
+        from gspread.utils import rowcol_to_a1
+        aba = _aba("pedidos_site")
+        cabecalho = aba.row_values(1)
+        ids = aba.col_values(cabecalho.index("pedido_id") + 1)
+        if str(pedido_id) not in ids:
+            raise ValueError(f"Pedido {pedido_id} não encontrado na aba pedidos_site.")
+        linha = ids.index(str(pedido_id)) + 1
+        aba.batch_update([{"range": rowcol_to_a1(linha, cabecalho.index(c) + 1), "values": [[str(v)]]}
+                          for c, v in campos.items()], value_input_option="RAW")
+    else:
+        df = ler("pedidos_site")
+        for coluna, valor in campos.items():
+            df.loc[df["pedido_id"] == pedido_id, coluna] = valor
+        df[COLUNAS["pedidos_site"]].to_csv(_caminho_local("pedidos_site"), index=False)
+    ler.clear()
+
+
+
+def criar_ordens_do_pedido(pedido, usar_estoque=None, data_prevista=None, prioridade="Alta"):
+    """Transforma um pedido PAGO do site em produção.
+    - Acha ou cadastra o cliente (CPF/telefone).
+    - Para cada item: a quantidade em usar_estoque[i] sai do estoque de peças prontas (Venda) e o resto
+      vira uma ordem de produção (produto, cor, tamanho, quantidade, cliente).
+    - Grava os códigos das ordens na coluna 'ordens' e muda status_pedido para 'em_producao'
+      (ou 'pronto', se tudo saiu do estoque).
+    Devolve {'ordens': [...], 'cliente': 'C001', 'cliente_novo': bool, 'do_estoque': peças}."""
+    if str(pedido["status_pagamento"]).strip().lower() != "aprovado":
+        raise ValueError("Só dá para criar ordem de pedido com pagamento aprovado.")
+    usar_estoque = usar_estoque or {}
+    data_prevista = data_prevista or hoje()
+    data_prevista = data_prevista.isoformat() if hasattr(data_prevista, "isoformat") else str(data_prevista)
+    cliente, novo = cliente_do_pedido(pedido)
+    ordens, do_estoque = [], 0
+    for i, item in enumerate(itens_do_pedido(pedido)):
+        cor, tamanho = cor_do_site(item["codigo"], item["cor"]), tamanho_do_site(item["codigo"], item["tamanho"])
+        texto_site = " · ".join(p for p in (item["cor"], item["tamanho"]) if p) or "padrão"
+        estoque = min(int(usar_estoque.get(i, 0)), item["qtd"], max(saldo_variacao(item["codigo"], cor, tamanho), 0))
+        if estoque > 0:
+            adicionar("movimentacoes", {
+                "data": agora(), "codigo": item["codigo"], "tipo": "Saída", "quantidade": estoque,
+                "origem": "Venda", "observacao": f"Pedido do site {pedido['pedido_id']}",
+                "variacao": texto_variacao(cor, tamanho), "cor": cor, "tamanho": tamanho,
+            })
+            do_estoque += estoque
+        produzir = item["qtd"] - estoque
+        if produzir > 0:
+            ordens.append(criar_ordem(item["codigo"], produzir, prioridade, data_prevista,
+                                      f"Pedido do site {pedido['pedido_id']} · pedido como: {texto_site}",
+                                      cliente=cliente, cor=cor, tamanho=tamanho))
+    atualizar_pedido_site(pedido["pedido_id"], {
+        "ordens": ";".join(ordens), "status_pedido": "em_producao" if ordens else "pronto"})
+    return {"ordens": ordens, "cliente": cliente, "cliente_novo": novo, "do_estoque": do_estoque}
+
+
+def cancelar_pedido_site(pedido):
+    """Cancela o pedido no sistema e as ordens dele que ainda estão na fila (Planejado/Imprimindo).
+    O estorno do pagamento é feito no Mercado Pago. Devolve as ordens canceladas."""
+    canceladas = []
+    producao = ler("producao")
+    for oid in [o.strip() for o in str(pedido["ordens"]).split(";") if o.strip()]:
+        linha = producao[producao["id"] == oid]
+        if not linha.empty and linha["status"].iloc[0] in STATUS_ABERTOS:
+            atualizar_status_ordem(oid, "Cancelado")
+            canceladas.append(oid)
+    atualizar_pedido_site(pedido["pedido_id"], {"status_pedido": "cancelado"})
+    return canceladas

@@ -2,6 +2,7 @@
 clientes.py — Página CLIENTES.
 
 Aba 1: Cadastrar cliente (código automático C001, C002...): nome, sobrenome, local e telefone.
+        Clientes das compras do site são cadastrados sozinhos (com CPF e e-mail) em Pedidos do site.
 Aba 2: Lista de clientes — busca e edição direto na tabela.
 
 Os clientes podem ser ligados às ordens de produção (Plano de Produção).
@@ -55,17 +56,18 @@ with aba_lista:
     if clientes.empty:
         st.info("Nenhum cliente cadastrado ainda.")
     else:
-        busca = st.text_input("Buscar por nome, sobrenome, local ou telefone")
+        busca = st.text_input("Buscar por nome, sobrenome, local, telefone ou CPF")
         tabela = clientes
         if busca:
             texto = busca.lower()
-            filtro = tabela[["nome", "sobrenome", "local", "telefone"]].apply(
+            filtro = tabela[["nome", "sobrenome", "local", "telefone", "cpf", "email"]].apply(
                 lambda col: col.str.lower().str.contains(texto, regex=False)).any(axis=1)
             tabela = tabela[filtro]
             st.caption("Com a busca ativa, a tabela é só para consulta. Limpe a busca para editar.")
             st.dataframe(tabela, hide_index=True, width="stretch",
                          column_config={"codigo": "Código", "nome": "Nome", "sobrenome": "Sobrenome",
-                                        "local": "Local", "telefone": "Telefone", "criado_em": "Cadastrado em"})
+                                        "local": "Local", "telefone": "Telefone", "criado_em": "Cadastrado em",
+                                        "cpf": "CPF", "email": "E-mail"})
         else:
             st.caption("Clique em uma célula para editar e depois em Salvar alterações.")
             editado = st.data_editor(
@@ -74,7 +76,7 @@ with aba_lista:
                 column_config={
                     "codigo": "Código", "nome": st.column_config.TextColumn("Nome", required=True),
                     "sobrenome": "Sobrenome", "local": "Local", "telefone": "Telefone",
-                    "criado_em": "Cadastrado em",
+                    "criado_em": "Cadastrado em", "cpf": "CPF", "email": "E-mail",
                 })
             if st.button("Salvar alterações", type="primary"):
                 banco.salvar_tudo("clientes", editado)

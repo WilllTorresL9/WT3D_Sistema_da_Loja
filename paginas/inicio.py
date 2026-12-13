@@ -27,13 +27,26 @@ filamentos = banco.tabela_filamentos()
 alertas_fil = filamentos[filamentos["situacao"] != "OK"]
 
 # ---------- Indicadores principais ----------
-c1, c2, c3, c4, c5, c6 = st.columns(6)
+c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
 c1.metric("Produtos ativos", len(estoque))
 c2.metric("Peças em estoque", int(estoque["saldo"].sum()))
 c3.metric("Estoque em alerta", len(alertas))
 c4.metric("Ordens na fila", len(abertas))
 c5.metric("Horas na fila", f"{banco.br(abertas['horas_total'].sum())} h")
 c6.metric("Filamentos em alerta", len(alertas_fil))
+c7.metric("Pedidos do site aguardando", len(banco.pedidos_aguardando()),
+          help="Pedidos pagos no site e ainda 'novo' (sem ordem de produção).")
+
+# ---------- Pedidos do site pagos e ainda sem produção ----------
+aguardando_site = banco.pedidos_aguardando()
+if not aguardando_site.empty:
+    with st.container(border=True):
+        c1, c2 = st.columns([1, 3])
+        c1.metric("Pedidos do site aguardando", len(aguardando_site),
+                  help="Pedidos pagos no site que ainda não viraram ordem de produção.")
+        c2.write("")
+        c2.page_link("paginas/pedidos_site.py", label="Abrir Pedidos do site e criar as ordens de produção",
+                     icon=":material/arrow_forward:")
 
 st.write("")
 

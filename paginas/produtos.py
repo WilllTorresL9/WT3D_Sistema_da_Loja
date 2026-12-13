@@ -139,6 +139,25 @@ def formulario(prefixo, atual=None):
                                      value=int(a.get("estoque_minimo", 0)), key=chave("min"),
                                      help="Abaixo disso o sistema avisa que precisa produzir.")
 
+        # ---------- Envio: peso embalado e embalagem (para o frete do site) ----------
+        with st.container(border=True):
+            st.markdown("**Envio**  ·  tamanho padrão, já embalado")
+            st.caption("Usado no cálculo do frete do site. Sem peso ou sem as 3 medidas, o site não mostra o "
+                       "botão Comprar (mostra \"Consultar pelo WhatsApp\").")
+            c_atual, l_atual, a_atual = banco.ler_embalagem(a.get("embalagem_cm", ""))
+            c1, c2, c3, c4 = st.columns(4)
+            peso_g = c1.number_input("Peso embalado (g)", min_value=0, step=10, value=int(a.get("peso_g", 0) or 0),
+                                     key=chave("peso"), help="Peso da peça já dentro da embalagem, pronto para envio.")
+            emb_c = c2.number_input("Embalagem: comprimento (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                    value=float(c_atual), key=chave("embc"))
+            emb_l = c3.number_input("Largura (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                    value=float(l_atual), key=chave("embl"))
+            emb_a = c4.number_input("Altura (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                    value=float(a_atual), key=chave("emba"))
+            embalagem_cm = banco.texto_embalagem(emb_c, emb_l, emb_a)
+            if not banco.tem_dados_envio(peso_g, embalagem_cm):
+                st.caption("Sem dados de envio: o produto aparece no site, mas a compra fica pelo WhatsApp.")
+
         # ---------- Variações de cor: cada cor com seus filamentos e gramas ----------
         with st.container(border=True):
             st.markdown("**Variações de cor**")
@@ -174,7 +193,8 @@ def formulario(prefixo, atual=None):
             tamanhos = []
             for t in range(int(qtd_tam)):
                 t_atual = tamanhos_atuais[t] if t < len(tamanhos_atuais) else \
-                    {"tamanho": "", "medidas": "", "gramas_total": 0.0, "tempo_h": 0.0, "preco_venda": 0.0}
+                    {"tamanho": "", "medidas": "", "gramas_total": 0.0, "tempo_h": 0.0, "preco_venda": 0.0,
+                     "peso_g": 0, "embalagem_cm": ""}
                 with st.container(border=True):
                     c1, c2 = st.columns(2)
                     nome_t = c1.text_input(f"Tamanho {t + 1}", value=t_atual["tamanho"],
@@ -194,9 +214,23 @@ def formulario(prefixo, atual=None):
                                               value=float(t_atual["preco_venda"]), key=chave(f"tam{t}_p"),
                                               help="Preço de venda direta deste tamanho. 0 = usar o preço "
                                                    "sugerido (tabela Custo e preço por variação).")
+                    # Envio deste tamanho (0 = usa o peso / a embalagem do tamanho padrão)
+                    ec, el, ea = banco.ler_embalagem(t_atual.get("embalagem_cm", ""))
+                    c1, c2, c3, c4 = st.columns(4)
+                    peso_t = c1.number_input("Peso embalado (g)", min_value=0, step=10,
+                                             value=int(t_atual.get("peso_g", 0) or 0), key=chave(f"tam{t}_peso"),
+                                             help="0 = usa o peso do tamanho padrão.")
+                    ec = c2.number_input("Embalagem: comprimento (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                         value=float(ec), key=chave(f"tam{t}_embc"),
+                                         help="0 = usa a embalagem do tamanho padrão.")
+                    el = c3.number_input("Largura (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                         value=float(el), key=chave(f"tam{t}_embl"))
+                    ea = c4.number_input("Altura (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                         value=float(ea), key=chave(f"tam{t}_emba"))
                 tamanhos.append({"tamanho": nome_t.strip(), "medidas": medidas_t.strip(),
                                  "gramas_total": gramas_t, "tempo_h": horas_t + min_t / 60,
-                                 "preco_manual": preco_t})
+                                 "preco_manual": preco_t, "peso_g": int(peso_t),
+                                 "embalagem_cm": banco.texto_embalagem(ec, el, ea)})
             nomes_tam = [t["tamanho"] for t in tamanhos]
             if any(not n for n in nomes_tam):
                 st.warning("Dê um nome a cada tamanho (tamanho sem nome não é salvo).")
@@ -352,11 +386,13 @@ def formulario(prefixo, atual=None):
         "tempo_impressao_h": round(tempo_h, 4), "tempo_trabalho_min": int(trabalho),
         "margem_pct": margem, "custo": round(custo, 2), "preco_venda": round(preco, 2),
         "estoque_minimo": int(minimo), "tamanho_padrao": tamanho_padrao.strip(),
+        "peso_g": int(peso_g), "embalagem_cm": embalagem_cm,
         # Variações (gravadas à parte, nas abas produto_filamentos e produto_tamanhos)
         "_variacoes": [{"nome": v["nome"], "filamentos": [{"filamento_codigo": f["filamento_codigo"],
                                                            "gramas": f["gramas"]} for f in v["filamentos"]]}
                        for v in variacoes if v["nome"]],
-        "_tamanhos": [{k: t[k] for k in ("tamanho", "medidas", "gramas_total", "tempo_h", "preco_venda")}
+        "_tamanhos": [{k: t[k] for k in ("tamanho", "medidas", "gramas_total", "tempo_h", "preco_venda",
+                                          "peso_g", "embalagem_cm")}
                       for t in tam_validos],
     }
     return dados, pedido_fotos
@@ -468,13 +504,16 @@ with aba_lista:
             lambda l: ", ".join([str(l["tamanho_padrao"]).strip() or "Padrão"] +
                                 [t["tamanho"] for t in banco.tamanhos_do_produto(l["codigo"])]), axis=1) \
             if not tabela.empty else []
+        tabela["envio"] = tabela.apply(
+            lambda l: "OK" if banco.tem_dados_envio(l["peso_g"], l["embalagem_cm"]) else "Sem dados de envio",
+            axis=1) if not tabela.empty else []
         qtd_fotos = banco.ler("produto_fotos")["codigo_produto"].value_counts()
         tabela["fotos"] = tabela["codigo"].map(qtd_fotos).fillna(0).astype(int)
 
         st.dataframe(
             tabela[["foto", "codigo", "nome", "categoria", "cor", "cores_var", "tamanhos_var", "filamentos",
                     "filamento_g", "tempo_impressao_h",
-                    "custo_atual", "preco_venda", "margem_real", "fotos", "estoque_minimo", "ativo"]],
+                    "custo_atual", "preco_venda", "margem_real", "fotos", "envio", "estoque_minimo", "ativo"]],
             hide_index=True, width="stretch", row_height=60,
             column_config={
                 "foto": st.column_config.ImageColumn("Imagem", width="small"),
@@ -488,6 +527,8 @@ with aba_lista:
                 "preco_venda": st.column_config.NumberColumn("Preço venda direta", format="R$ %.2f"),
                 "margem_real": st.column_config.NumberColumn("Margem real", format="%.1f%%"),
                 "fotos": st.column_config.NumberColumn("Fotos", format="%d", help="Fotos de anúncio"),
+                "envio": st.column_config.TextColumn("Envio", help="Peso embalado e medidas da embalagem para o "
+                                                     "frete do site. Sem dados: a compra no site fica pelo WhatsApp."),
                 "estoque_minimo": st.column_config.NumberColumn("Est. mínimo", format="%d"),
                 "ativo": "Ativo",
             })

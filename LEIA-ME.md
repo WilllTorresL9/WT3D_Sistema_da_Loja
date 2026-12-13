@@ -17,10 +17,11 @@ Tecnologia: Streamlit + GitHub + Google Sheets.
 | Operação | **Início** | Indicadores da loja, estoque em alerta, filamentos em alerta e próximas impressões. |
 | Operação | **Plano de Produção** | Cronograma (Gantt), fila de impressão, **edição completa das ordens** (produto, cliente, quantidade, prioridade, prazo, status, observação), nova ordem com cliente, sugestões de reposição e histórico. Ao concluir: peças entram no estoque e o filamento é baixado. |
 | Cadastros | **Produtos** | Cadastro e edição com **fotos de anúncio** (várias fotos, escolha da capa, guardadas no Drive e enviadas ao site sozinhas) e **precificação automática** (custo item a item + preço sugerido em cada plataforma). Lista com foto, custo atual e margem real. |
-| Cadastros | **Clientes** | Nome, sobrenome, local e telefone (código automático C001…). Busca e edição. |
+| Cadastros | **Clientes** | Nome, sobrenome, local, telefone, CPF e e-mail (código automático C001…). Busca e edição. Clientes das compras do site são cadastrados sozinhos. |
 | Estoque | **Produtos acabados** | Saldo, entradas e saídas, histórico. |
 | Estoque | **Filamentos** | Cadastro de filamentos (preço do rolo → preço/kg), entradas em rolos ou gramas, consumo previsto da fila, alertas e histórico. |
 | Loja virtual | **Catálogo do site** | Escolhe quais produtos aparecem no site, com nome, **categorias (filtros do site)**, preço (venda direta, outro preço ou sob consulta), descrição, detalhes, cores, foto e selos. Ao salvar, atualiza a aba `catalogo_site`, que o site lê. |
+| Loja virtual | **Pedidos do site** | Pedidos pagos no site (Mercado Pago): lista com filtro, detalhe (cliente, endereço, frete, itens, pagamento), **Criar ordem de produção** (uma por item, com cliente automático e opção de usar o estoque), código de rastreio e situação (pronto, enviado, retirado, cancelado). |
 | Sistema | **Configurações** | Parâmetros de custo, custos fixos mensais e **plataformas de venda** (taxa fixa + comissão %). |
 
 ## 2. Precificação (modelo de custos WT3D)
@@ -78,6 +79,7 @@ wt3d-sistema/
 │   ├── estoque.py
 │   ├── filamentos.py
 │   ├── site.py             ← Catálogo do site (novo na v04)
+│   ├── pedidos_site.py     ← Pedidos do site (Mercado Pago)
 │   └── configuracoes.py
 ├── requirements.txt
 ├── .gitignore
@@ -87,7 +89,7 @@ wt3d-sistema/
 ```
 
 Abas da planilha (criadas sozinhas): `produtos`, `movimentacoes`, `producao`, `imagens`, `filamentos`,
-`mov_filamentos`, `categorias_site` (categorias do site criadas por você), `produto_filamentos` (filamentos de cada produto e de cada variação de cor), `produto_tamanhos` (variações de tamanho), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site` e `catalogo_site`.
+`mov_filamentos`, `categorias_site` (categorias do site criadas por você), `produto_filamentos` (filamentos de cada produto e de cada variação de cor), `produto_tamanhos` (variações de tamanho), `produto_fotos` (fotos de anúncio), `clientes`, `configuracoes`, `custos_fixos`, `plataformas`, `site`, `catalogo_site` e `pedidos_site` (privada — escrita pelo site).
 
 **Fotos de anúncio:** em **Produtos** (cadastrar ou editar) você adiciona quantas fotos quiser, escolhe a
 **foto de capa** e pode remover fotos. As fotos originais vão para o Google Drive, em
@@ -236,6 +238,23 @@ O estoque mínimo e as sugestões de reposição continuam por produto.
 O catálogo do site leva a coluna `tamanhos` (ex.: `Padrão (8 cm)=34.90; Grande (12 cm)=49.90`): o
 tamanho padrão com o preço do catálogo e cada variação com o seu preço. O site (v08 em diante) mostra o
 campo Tamanho na página do produto e "a partir de" no cartão.
+
+### Envio e Pedidos do site (Mercado Pago)
+Contrato completo: documento do Projeto `claude/especificacao-sistema-vendas-site.md`.
+
+- **Produtos › Envio:** peso embalado (g) e embalagem C × L × A (cm) do tamanho padrão, e de cada tamanho
+  (0 = usa os do padrão). Sem esses dados o site não mostra o botão Comprar; a lista de produtos avisa
+  "Sem dados de envio".
+- **`catalogo_site`** ganhou `peso_g`, `embalagem_cm` (`15x10x8`) e `envio_tamanhos`
+  (`Padrão (8 cm)=180|15x10x8; Grande (12 cm)=320|20x15x12`; `Rótulo=` quando faltam dados).
+- **`pedidos_site`** é escrita pelo site quando o pagamento é confirmado. O sistema só muda
+  `status_pedido`, `ordens`, `codigo_rastreio` e `atualizado_em`, célula por célula, e nunca regrava a aba.
+  **Nunca publique essa aba na web** (tem CPF e endereço — LGPD).
+- **Pedidos do site:** "Criar ordem de produção" só com pagamento aprovado. Se houver peças prontas da
+  mesma cor e tamanho, você escolhe quantas saem do estoque (saída "Venda") e o resto vira ordem.
+  Cancelar cancela as ordens ainda na fila; o estorno é feito no Mercado Pago.
+- **Configurações › Plataformas:** "Mercado Pago (site) — Pix" (0,99%), "— Cartão de crédito" (4,98%, na
+  hora; 4,49% em 14 dias e 3,99% em 30 dias, se mudar o prazo) e "— Boleto" (R$ 3,99). Sem mensalidade.
 
 ## 9. Identidade visual (Versão 1.0)
 
