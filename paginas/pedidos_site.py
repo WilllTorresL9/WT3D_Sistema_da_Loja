@@ -50,6 +50,20 @@ def data_formatada(texto):
     return data.strftime("%d/%m/%Y %H:%M") if pd.notna(data) else str(texto)
 
 
+def link_whatsapp(pedido):
+    """Link do WhatsApp do cliente com a mensagem para combinar a retirada ('' sem telefone)."""
+    from urllib.parse import quote
+    numero = banco.so_digitos(pedido["cliente_telefone"])
+    if len(numero) < 10:
+        return ""
+    if not numero.startswith("55") or len(numero) <= 11:
+        numero = "55" + numero
+    primeiro_nome = (str(pedido["cliente_nome"]).split() or [""])[0]
+    texto = (f"Olá, {primeiro_nome}! Aqui é da WT3D. Recebemos o seu pedido {pedido['pedido_id']} "
+             "e vamos combinar o dia e o local da retirada.")
+    return f"https://wa.me/{numero}?text={quote(texto)}"
+
+
 def nome_status(status):
     return banco.NOMES_STATUS_PEDIDO.get(status, status or "Novo")
 
@@ -141,7 +155,10 @@ with esquerda:
     with st.container(border=True):
         st.markdown("**Entrega**")
         if str(pedido["entrega_tipo"]).strip().lower() == "retirada":
-            st.write("Retirada (combinar pelo WhatsApp)")
+            st.write("Retirada com o vendedor (combinar dia e local pelo WhatsApp)")
+            st.caption(f"{pedido['cidade']}/{pedido['uf']}")
+            if link_whatsapp(pedido):
+                st.link_button("Abrir WhatsApp do cliente", link_whatsapp(pedido))
         else:
             endereco = f"{pedido['logradouro']}, {pedido['numero']}"
             if str(pedido["complemento"]).strip():
@@ -149,8 +166,9 @@ with esquerda:
             st.write(endereco)
             cep = banco.so_digitos(pedido["cep"], 8)
             st.caption(f"{pedido['bairro']} · {pedido['cidade']}/{pedido['uf']} · CEP {cep[:5]}-{cep[5:]}")
-            st.caption(f"Frete: {pedido['frete_servico']} · {dinheiro(pedido['frete_valor'])} · "
-                       f"prazo {int(pedido['frete_prazo_dias'])} dia(s) útil(eis)")
+            prazo = int(pedido["frete_prazo_dias"] or 0)
+            st.caption(f"Frete: {pedido['frete_servico']} · {dinheiro(pedido['frete_valor'])}"
+                       + (f" · prazo {prazo} dia(s) útil(eis)" if prazo else ""))
         if str(pedido["codigo_rastreio"]).strip():
             st.caption(f"Rastreio: {pedido['codigo_rastreio']}")
 

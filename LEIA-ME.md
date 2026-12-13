@@ -252,7 +252,8 @@ Contrato completo: documento do Projeto `claude/especificacao-sistema-vendas-sit
   **Nunca publique essa aba na web** (tem CPF e endereço — LGPD).
 - **Pedidos do site:** "Criar ordem de produção" só com pagamento aprovado. Se houver peças prontas da
   mesma cor e tamanho, você escolhe quantas saem do estoque (saída "Venda") e o resto vira ordem.
-  Cancelar cancela as ordens ainda na fila; o estorno é feito no Mercado Pago.
+  Cancelar cancela as ordens ainda na fila; o estorno é feito no Mercado Pago. Pedido de retirada tem o
+  botão "Abrir WhatsApp do cliente" para combinar dia e local.
 - **Configurações › Plataformas:** "Mercado Pago (site) — Pix" (0,99%), "— Cartão de crédito" (4,98%, na
   hora; 4,49% em 14 dias e 3,99% em 30 dias, se mudar o prazo) e "— Boleto" (R$ 3,99). Sem mensalidade.
 
