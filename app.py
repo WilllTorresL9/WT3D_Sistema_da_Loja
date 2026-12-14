@@ -96,7 +96,7 @@ st.logo(LOGO_MENU, size="large", icon_image=ICONE_MENU)
 #    - O número aparece no menu ("Pedidos do site (2)").
 #    - Com o sistema aberto, um vigia no menu lateral olha a planilha a cada minuto e, quando entra
 #      venda nova, mostra um aviso no canto da tela (sem recarregar a página que você está usando).
-#    O aviso no WhatsApp, com o sistema fechado, é feito pelo script apps_script/avisos_pedidos.gs.
+#    O aviso por e-mail, com o sistema fechado, é feito pelo script apps_script/avisos_pedidos.gs.
 def contar_aguardando():
     """Pedidos pagos e ainda 'novo' (0 se a planilha não responder — o resto do sistema segue)."""
     try:

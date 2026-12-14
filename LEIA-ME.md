@@ -69,7 +69,7 @@ wt3d-sistema/
 ├── fotos_anuncio.py        ← fotos de anúncio: envio ao Drive, capa e remoção
 ├── apps_script/
 │   ├── fotos_drive.gs      ← ponte de fotos (Google Apps Script — roda na sua conta do Google)
-│   └── avisos_pedidos.gs   ← aviso de venda nova do site no WhatsApp e no e-mail (Apps Script)
+│   └── avisos_pedidos.gs   ← aviso por e-mail de venda nova do site (Apps Script)
 ├── assets/                 ← logos oficiais (Horizontal e Ícone, Colorido e Negativo-Marinho)
 ├── static/                 ← fonte Outfit (arquivo da fonte + licença OFL)
 ├── paginas/
@@ -258,26 +258,21 @@ Contrato completo: documento do Projeto `claude/especificacao-sistema-vendas-sit
 - **Configurações › Plataformas:** "Mercado Pago (site) — Pix" (0,99%), "— Cartão de crédito" (4,98%, na
   hora; 4,49% em 14 dias e 3,99% em 30 dias, se mudar o prazo) e "— Boleto" (R$ 3,99). Sem mensalidade.
 
-### Aviso de venda nova (WhatsApp, e-mail e sistema)
+### Aviso de venda nova (e-mail e sistema)
 - **No sistema (aberto):** o menu mostra "Pedidos do site (N)" e, a cada minuto, um vigia no menu lateral
   olha a planilha; quando entra venda paga, aparece o aviso "Nova venda no site" no canto da tela.
 - **Com o sistema fechado:** o script `apps_script/avisos_pedidos.gs` roda na sua conta do Google a cada
-  5 minutos e manda mensagem para o **WhatsApp da loja** (serviço gratuito CallMeBot, uso pessoal) e um
-  **e-mail** de reserva para wt3dbr@gmail.com. Avisa só pagamento **aprovado** e só uma vez por pedido.
-  A mensagem não leva CPF, telefone nem endereço.
+  5 minutos e manda um **e-mail** "Nova venda no site" para wt3dbr@gmail.com (dá para pôr mais de um e-mail,
+  separados por vírgula). Avisa só pagamento **aprovado** e só uma vez por pedido. O e-mail não leva CPF,
+  telefone nem endereço. Ative as notificações do app do Gmail no celular para ver na hora.
 
 Instalar (uma vez):
-1. **Chave do CallMeBot:** no celular da loja, salve o contato **+34 610 39 84 97** e mande para ele, pelo
-   WhatsApp da loja, a frase `I allow callmebot to send me messages`. Em até 2 minutos chega a resposta com
-   a **APIKEY** (se não chegar, tente de novo depois de 24 h). Guarde essa chave.
-2. **Projeto do script:** script.google.com › Novo projeto › nome **WT3D Avisos** › apague tudo e cole o
-   `avisos_pedidos.gs` › no bloco `CONFIG`, preencha `PLANILHA_ID` (o trecho do link da planilha entre `/d/` e
-   `/edit`) › Salvar.
-3. **Chave no script:** Configurações do projeto (engrenagem) › Propriedades do script › Adicionar ›
-   `CALLMEBOT_APIKEY` = a chave do passo 1 › Salvar. A chave **não** vai no código nem no GitHub.
-4. No topo do editor, escolha **instalar** › Executar › autorize (planilha, e-mail, acesso externo e
-   acionadores). Pedidos que já existem não geram aviso.
-5. Escolha **testarAviso** › Executar: deve chegar uma mensagem no WhatsApp da loja e um e-mail.
+1. script.google.com › Novo projeto › nome **WT3D Avisos** › apague tudo e cole o `avisos_pedidos.gs`.
+2. No bloco `CONFIG`, preencha `PLANILHA_ID` (o trecho do link da planilha entre `/d/` e `/edit`) e confira
+   o `EMAIL` › Salvar.
+3. No topo do editor, escolha **instalar** › Executar › autorize (planilha, envio de e-mail e acionadores).
+   Pedidos que já existem não geram aviso.
+4. Escolha **testarAviso** › Executar: deve chegar o e-mail "WT3D — teste de aviso de vendas".
 Para desligar: execute **desinstalar**. Para olhar a cada 1 minuto: mude `MINUTOS: 1` e execute instalar
 de novo.
 
