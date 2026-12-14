@@ -70,7 +70,8 @@ def nome_status(status):
 
 def nome_pagamento(pedido):
     formas = {"pix": "Pix", "cartao": "Cartão", "boleto": "Boleto", "saldo": "Saldo Mercado Pago"}
-    situacoes = {"aprovado": "Aprovado", "pendente": "Pendente", "recusado": "Recusado", "estornado": "Estornado"}
+    situacoes = {"aprovado": "Aprovado", "pendente": "Pendente", "recusado": "Recusado", "estornado": "Estornado",
+                 "aguardando": "Aguardando pagamento"}   # aguardando = cliente foi para o Mercado Pago e ainda não pagou
     forma = formas.get(str(pedido["forma_pagamento"]).strip().lower(), str(pedido["forma_pagamento"]))
     return f"{situacoes.get(pedido['status_pagamento'], pedido['status_pagamento'])} · {forma}".strip(" ·")
 
