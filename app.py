@@ -92,7 +92,43 @@ if senha_definida() and not tela_de_acesso():
 # 3. Logo no menu lateral
 st.logo(LOGO_MENU, size="large", icon_image=ICONE_MENU)
 
-# 4. Menu lateral organizado em seções (ícones discretos do Google Material)
+# 4. Aviso de venda nova do site: conta os pedidos pagos que ainda não viraram ordem.
+#    - O número aparece no menu ("Pedidos do site (2)").
+#    - Com o sistema aberto, um vigia no menu lateral olha a planilha a cada minuto e, quando entra
+#      venda nova, mostra um aviso no canto da tela (sem recarregar a página que você está usando).
+#    O aviso no WhatsApp, com o sistema fechado, é feito pelo script apps_script/avisos_pedidos.gs.
+def contar_aguardando():
+    """Pedidos pagos e ainda 'novo' (0 se a planilha não responder — o resto do sistema segue)."""
+    try:
+        return len(banco.pedidos_aguardando())
+    except Exception:
+        return 0
+
+
+def avisar_se_aumentou(quantidade):
+    """Mostra o aviso no canto da tela quando o número de pedidos aguardando aumenta."""
+    anterior = st.session_state.get("pedidos_aguardando_vistos")
+    if anterior is not None and quantidade > anterior:
+        st.toast(f"Nova venda no site: {quantidade} pedido(s) aguardando produção.",
+                 icon=":material/shopping_bag:", duration="long")
+    st.session_state["pedidos_aguardando_vistos"] = quantidade
+
+
+@st.fragment(run_every="60s")
+def vigia_de_pedidos():
+    """Roda sozinho a cada 60 s enquanto o sistema está aberto (só este pedacinho do menu)."""
+    banco.ler.clear("pedidos_site")   # relê só a aba de pedidos (as outras continuam na memória)
+    quantidade = contar_aguardando()
+    avisar_se_aumentou(quantidade)
+    if quantidade:
+        st.caption(f"Pedidos do site aguardando: {quantidade}")
+
+
+aguardando = contar_aguardando()
+avisar_se_aumentou(aguardando)
+titulo_pedidos = f"Pedidos do site ({aguardando})" if aguardando else "Pedidos do site"
+
+# 5. Menu lateral organizado em seções (ícones discretos do Google Material)
 menu = st.navigation({
     "Operação": [
         st.Page("paginas/inicio.py", title="Início", icon=":material/dashboard:", default=True),
@@ -108,7 +144,8 @@ menu = st.navigation({
     ],
     "Loja virtual": [
         st.Page("paginas/site.py", title="Catálogo do site", icon=":material/storefront:"),
-        st.Page("paginas/pedidos_site.py", title="Pedidos do site", icon=":material/shopping_bag:"),
+        st.Page("paginas/pedidos_site.py", title=titulo_pedidos, icon=":material/shopping_bag:",
+                url_path="pedidos_site"),
     ],
     "Sistema": [
         st.Page("paginas/configuracoes.py", title="Configurações", icon=":material/settings:"),
@@ -117,6 +154,7 @@ menu = st.navigation({
 
 # Rodapé do menu lateral
 with st.sidebar:
+    vigia_de_pedidos()
     if not banco.usando_google_sheets():
         st.info("Modo teste: os dados ficam na pasta `dados` do computador.",
                 icon=":material/science:")
@@ -125,5 +163,5 @@ with st.sidebar:
         st.rerun()
     st.caption(f"Construindo camada por camada.  \nVersão {VERSAO} · lançada em {DATA_LANCAMENTO}")
 
-# 5. Abre a página escolhida no menu
+# 6. Abre a página escolhida no menu
 menu.run()
