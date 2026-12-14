@@ -267,7 +267,10 @@ Contrato completo: documento do Projeto `claude/especificacao-sistema-vendas-sit
   telefone nem endereço. Ative as notificações do app do Gmail no celular para ver na hora.
 
 Instalar (uma vez):
-1. script.google.com › Novo projeto › nome **WT3D Avisos** › apague tudo e cole o `avisos_pedidos.gs`.
+1. **Use uma conta com Gmail** (a da loja, wt3dbr@gmail.com). Numa conta Google sem Gmail (ex.: e-mail
+   @hotmail.com) o e-mail sai como "enviado", mas o Gmail descarta (falha na verificação DMARC). Compartilhe a
+   planilha com essa conta como **Leitor**. Depois: script.google.com (nessa conta) › Novo projeto › nome
+   **WT3D Avisos** › apague tudo e cole o `avisos_pedidos.gs`.
 2. No bloco `CONFIG`, preencha `PLANILHA_ID` (o trecho do link da planilha entre `/d/` e `/edit`) e confira
    o `EMAIL` › Salvar.
 3. No topo do editor, escolha **instalar** › Executar › autorize (planilha, envio de e-mail e acionadores).

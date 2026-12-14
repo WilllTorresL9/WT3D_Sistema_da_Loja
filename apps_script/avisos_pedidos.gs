@@ -17,6 +17,10 @@
 
    Este script só LÊ a planilha: não muda nenhuma célula da aba pedidos_site.
 
+   IMPORTANTE: instale numa conta COM Gmail (a da loja, wt3dbr@gmail.com). Numa conta
+   Google sem Gmail (ex.: @hotmail.com) o e-mail aparece como "enviado", mas o Gmail
+   descarta. A planilha precisa estar compartilhada com essa conta (Leitor basta).
+
    Como instalar (uma vez só) — passo a passo no LEIA-ME.md do sistema:
      a) script.google.com > Novo projeto "WT3D Avisos" > cole este código > Salvar;
      b) preencha o bloco CONFIGURAÇÃO logo abaixo (ID da planilha e e-mail);
