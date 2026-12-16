@@ -12,6 +12,7 @@ A precificação segue o modelo de custos da WT3D (veja precificacao.py).
 Os parâmetros (energia, impressora, sua hora, taxas das plataformas...) ficam em Configurações.
 """
 
+import pandas as pd
 import streamlit as st
 
 import banco
@@ -80,10 +81,10 @@ def editor_insumos(chave, atuais):
     escolhidos = []
     for i in range(int(qtd)):
         atual = atuais[i] if i < len(atuais) else {"insumo_codigo": "", "quantidade": 1.0}
-        c1, c2 = st.columns([3, 1])
+        c1, c2 = st.columns([3, 1.2], vertical_alignment="bottom")
         rotulo = c1.selectbox(f"Insumo {i + 1}", list(opcoes), key=chave(f"ins{i}"),
                               index=_indice(codigos, atual["insumo_codigo"]))
-        qtd_i = c2.number_input("Quantidade por peça", min_value=0.0, step=1.0, format="%.2f",
+        qtd_i = c2.number_input("Qtd. por peça", min_value=0.0, step=1.0, format="%.2f",
                                 value=float(atual["quantidade"]), key=chave(f"insq{i}"),
                                 help="Na unidade do insumo (un, m, folha...). Ex.: 1 caixa; 0,30 m de plástico-bolha.")
         escolhidos.append({"insumo_codigo": opcoes[rotulo], "quantidade": qtd_i})
@@ -110,13 +111,14 @@ def formulario(prefixo, atual=None):
     def chave(campo):
         return f"{prefixo}_{campo}_{sufixo}"
 
-    esquerda, direita = st.columns([3, 2], gap="large")
+    # Formulário à esquerda (mais largo) e painel de custo/preço à direita, que acompanha a rolagem
+    esquerda, direita = st.columns([13, 7], gap="large")
 
     # ---------------- Coluna da esquerda: dados do produto ----------------
     with esquerda:
         with st.container(border=True):
             st.markdown("**Identificação**")
-            c1, c2 = st.columns(2)
+            c1, c2, c3, c4 = st.columns([3, 2, 1.3, 2])
             nome = c1.text_input("Nome do produto *", value=a.get("nome", ""),
                                  placeholder="Ex.: Suporte de headset", key=chave("nome"))
             # Categoria: escolha uma da lista ou digite uma nova e tecle Enter (fica salva para os próximos)
@@ -128,7 +130,6 @@ def formulario(prefixo, atual=None):
                                      accept_new_options=True,
                                      help="Para criar uma categoria nova, digite o nome e tecle Enter. "
                                           "Ela passa a aparecer na lista para os próximos produtos.")
-            c3, c4 = st.columns(2)
             material = c3.selectbox("Material", banco.MATERIAIS,
                                     index=_indice(banco.MATERIAIS, a.get("material")), key=chave("mat"))
             cor = c4.text_input("Cor padrão", value=a.get("cor", ""), placeholder="Ex.: Azul e branco",
@@ -152,72 +153,78 @@ def formulario(prefixo, atual=None):
             gramas = sum(f["gramas"] for f in filamentos)
             usados = [f["filamento_codigo"] for f in filamentos if f["filamento_codigo"]]
 
-            c1, c2, c3 = st.columns(3)
+            c1, c2, c3, c4, c5 = st.columns([1, 1, 1.1, 1.6, 1.1], vertical_alignment="bottom")
             tempo_atual = float(a.get("tempo_impressao_h", 0.0))
-            horas = c1.number_input("Tempo de impressão (h)", min_value=0, step=1,
+            horas = c1.number_input("Impressão (h)", min_value=0, step=1,
                                     value=int(tempo_atual), key=chave("h"))
             minutos = c2.number_input("+ minutos", min_value=0, max_value=59, step=5,
                                       value=int(round((tempo_atual - int(tempo_atual)) * 60)) % 60,
                                       key=chave("m"))
-            trabalho = c3.number_input("Seu tempo: preparo + acabamento (min)", min_value=0, step=5,
-                                       value=int(a.get("tempo_trabalho_min", 0)), key=chave("mo"))
-            c1, c2 = st.columns(2)
-            tamanho_padrao = c1.text_input("Tamanho padrão (medidas)", value=a.get("tamanho_padrao", ""),
+            trabalho = c3.number_input("Seu tempo (min)", min_value=0, step=5,
+                                       value=int(a.get("tempo_trabalho_min", 0)), key=chave("mo"),
+                                       help="Seu tempo de preparo + acabamento por peça (vira mão de obra).")
+            tamanho_padrao = c4.text_input("Tamanho padrão (medidas)", value=a.get("tamanho_padrao", ""),
                                            placeholder="Ex.: 8 x 5 x 1 cm", key=chave("tampad"),
                                            help="Tamanho usado quando o produto não tem variação de tamanho "
                                                 "ou quando a ordem não escolhe um tamanho.")
-            minimo = c2.number_input("Estoque mínimo (peças)", min_value=0, step=1,
+            minimo = c5.number_input("Estoque mínimo", min_value=0, step=1,
                                      value=int(a.get("estoque_minimo", 0)), key=chave("min"),
                                      help="Abaixo disso o sistema avisa que precisa produzir.")
 
-        # ---------- Insumos: embalagem, plástico-bolha, iluminação... (custo entra no preço) ----------
-        with st.container(border=True):
-            st.markdown("**Insumos**  ·  por peça")
-            st.caption("Materiais que vão junto com a peça. O custo (quantidade × custo unitário) entra no "
-                       "custo da peça, e ao concluir a ordem o que foi usado sai do estoque de insumos.")
-            insumos = editor_insumos(chave, banco.insumos_do_produto(a["codigo"]) if a.get("codigo") else [])
-            insumos_custo = precificacao.insumos_para_custo(insumos)
-            if insumos_custo:
-                total_ins = sum(i["quantidade"] * i["custo_unit"] for i in insumos_custo)
-                st.caption(f"Custo dos insumos por peça: R$ {banco.br(total_ins, 2)}")
+        # Insumos e envio lado a lado
+        col_ins, col_env = st.columns(2)
+        with col_ins:
+            # ---------- Insumos: embalagem, plástico-bolha, iluminação... (custo entra no preço) ----------
+            with st.container(border=True):
+                st.markdown("**Insumos**  ·  por peça")
+                st.caption("Materiais que vão junto com a peça. O custo (quantidade × custo unitário) entra no "
+                           "custo da peça, e ao concluir a ordem o que foi usado sai do estoque de insumos.")
+                insumos = editor_insumos(chave, banco.insumos_do_produto(a["codigo"]) if a.get("codigo") else [])
+                insumos_custo = precificacao.insumos_para_custo(insumos)
+                if insumos_custo:
+                    total_ins = sum(i["quantidade"] * i["custo_unit"] for i in insumos_custo)
+                    st.caption(f"Custo dos insumos por peça: R$ {banco.br(total_ins, 2)}")
 
-        # ---------- Arquivo de impressão: só o caminho no computador (nada vai para a nuvem) ----------
-        with st.container(border=True):
-            st.markdown("**Arquivo de impressão**")
-            caminho = banco.limpar_caminho(st.text_input(
-                "Caminho do arquivo (.3mf ou .stl) no computador", value=a.get("arquivo_impressao", ""),
-                key=chave("arquivo"),
-                placeholder=r"Ex.: C:\Users\Willians\Desktop\WT3D\05_Produtos\P001\Impressao\peca.3mf",
-                help="No Windows: selecione o arquivo, segure Shift, clique com o botão direito e escolha "
-                     "\"Copiar como caminho\". Cole aqui (as aspas são retiradas sozinhas). "
-                     "O arquivo continua só no seu computador."))
-            if caminho:
-                c1, c2 = st.columns([1, 3])
-                c1.link_button("Abrir pasta", banco.link_abrir_pasta(caminho), icon=":material/folder_open:",
-                               help="Abre a pasta do arquivo no Explorador do Windows, com o arquivo selecionado. "
-                                    "Funciona no computador onde o instalador \"Abrir pasta WT3D\" foi executado.")
-                c2.code(caminho, language=None)
-                st.caption("Na primeira vez, o navegador pergunta se pode abrir o \"WT3D Abrir pasta\": marque "
-                           "para sempre permitir. O botão só funciona no computador com o instalador (veja o LEIA-ME).")
+        with col_env:
+            # ---------- Envio: peso embalado e embalagem (para o frete do site) ----------
+            with st.container(border=True):
+                st.markdown("**Envio**  ·  tamanho padrão, já embalado")
+                st.caption("Para o frete do site. Sem peso ou sem as 3 medidas, o site mostra "
+                           "\"Consultar pelo WhatsApp\" no lugar de Comprar.")
+                c_atual, l_atual, a_atual = banco.ler_embalagem(a.get("embalagem_cm", ""))
+                c1, c2, c3, c4 = st.columns(4, vertical_alignment="bottom")
+                peso_g = c1.number_input("Peso embalado (g)", min_value=0, step=10, value=int(a.get("peso_g", 0) or 0),
+                                         key=chave("peso"), help="Peso da peça já dentro da embalagem, pronto para envio.")
+                emb_c = c2.number_input("Comprimento (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                        value=float(c_atual), key=chave("embc"))
+                emb_l = c3.number_input("Largura (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                        value=float(l_atual), key=chave("embl"))
+                emb_a = c4.number_input("Altura (cm)", min_value=0.0, step=0.5, format="%.1f",
+                                        value=float(a_atual), key=chave("emba"))
+                embalagem_cm = banco.texto_embalagem(emb_c, emb_l, emb_a)
+                if not banco.tem_dados_envio(peso_g, embalagem_cm):
+                    st.caption("Sem dados de envio: o produto aparece no site, mas a compra fica pelo WhatsApp.")
 
-        # ---------- Envio: peso embalado e embalagem (para o frete do site) ----------
-        with st.container(border=True):
-            st.markdown("**Envio**  ·  tamanho padrão, já embalado")
-            st.caption("Usado no cálculo do frete do site. Sem peso ou sem as 3 medidas, o site não mostra o "
-                       "botão Comprar (mostra \"Consultar pelo WhatsApp\").")
-            c_atual, l_atual, a_atual = banco.ler_embalagem(a.get("embalagem_cm", ""))
-            c1, c2, c3, c4 = st.columns(4)
-            peso_g = c1.number_input("Peso embalado (g)", min_value=0, step=10, value=int(a.get("peso_g", 0) or 0),
-                                     key=chave("peso"), help="Peso da peça já dentro da embalagem, pronto para envio.")
-            emb_c = c2.number_input("Embalagem: comprimento (cm)", min_value=0.0, step=0.5, format="%.1f",
-                                    value=float(c_atual), key=chave("embc"))
-            emb_l = c3.number_input("Largura (cm)", min_value=0.0, step=0.5, format="%.1f",
-                                    value=float(l_atual), key=chave("embl"))
-            emb_a = c4.number_input("Altura (cm)", min_value=0.0, step=0.5, format="%.1f",
-                                    value=float(a_atual), key=chave("emba"))
-            embalagem_cm = banco.texto_embalagem(emb_c, emb_l, emb_a)
-            if not banco.tem_dados_envio(peso_g, embalagem_cm):
-                st.caption("Sem dados de envio: o produto aparece no site, mas a compra fica pelo WhatsApp.")
+        with col_env:
+            # ---------- Arquivo de impressão: só o caminho no computador (nada vai para a nuvem) ----------
+            with st.container(border=True):
+                st.markdown("**Arquivo de impressão**  ·  só o caminho")
+                c1, c2 = st.columns([1.7, 1], vertical_alignment="bottom")
+                caminho = banco.limpar_caminho(c1.text_input(
+                    "Caminho do arquivo (.3mf ou .stl)", value=a.get("arquivo_impressao", ""),
+                    key=chave("arquivo"),
+                    placeholder=r"Ex.: C:\Users\Willians\Desktop\WT3D\05_Produtos\P001\Impressao\peca.3mf",
+                    help="No Windows: selecione o arquivo, segure Shift, clique com o botão direito e escolha "
+                         "\"Copiar como caminho\". Cole aqui (as aspas são retiradas sozinhas)."))
+                if caminho:
+                    c2.link_button("Abrir pasta", banco.link_abrir_pasta(caminho), icon=":material/folder_open:",
+                                   width="stretch",
+                                   help="Abre a pasta do arquivo no Explorador do Windows, com o arquivo selecionado. "
+                                        "Funciona no computador onde o instalador \"Abrir pasta WT3D\" foi executado "
+                                        "(na primeira vez, marque \"Sempre permitir\" no navegador).")
+                else:
+                    c2.button("Abrir pasta", icon=":material/folder_open:", disabled=True, width="stretch",
+                              key=chave("abrir_off"), help="Cole o caminho do arquivo para liberar o botão.")
 
         # ---------- Variações de cor: cada cor com seus filamentos e gramas ----------
         with st.container(border=True):
@@ -277,7 +284,7 @@ def formulario(prefixo, atual=None):
                                                    "sugerido (tabela Custo e preço por variação).")
                     # Envio deste tamanho (0 = usa o peso / a embalagem do tamanho padrão)
                     ec, el, ea = banco.ler_embalagem(t_atual.get("embalagem_cm", ""))
-                    c1, c2, c3, c4 = st.columns(4)
+                    c1, c2, c3, c4 = st.columns(4, vertical_alignment="bottom")
                     peso_t = c1.number_input("Peso embalado (g)", min_value=0, step=10,
                                              value=int(t_atual.get("peso_g", 0) or 0), key=chave(f"tam{t}_peso"),
                                              help="0 = usa o peso do tamanho padrão.")
@@ -359,51 +366,102 @@ def formulario(prefixo, atual=None):
             pedido_fotos = {"novas": novas, "remover": remover_ids,
                             "capa": opcoes_capa.get(rotulo_escolhido), "remover_antiga": remover_antiga}
 
-    # ---------------- Coluna da direita: custo e preço ----------------
-    with direita:
+    # ---------------- Coluna da direita: painel de custo e preço (fica fixo na tela ao rolar) ----------------
+    with direita, st.container(key=f"painel_preco_{prefixo}"):
         tempo_h = horas + minutos / 60
         composicao, custo = precificacao.calcular_custo(_para_custo(filamentos), tempo_h, trabalho, p,
                                                         insumos_custo)
+        grupos = precificacao.custo_por_grupo(composicao)
         # Embalagem por pedido: 0 se o produto já tem insumo de Embalagem (não conta duas vezes)
         embalagem = precificacao.embalagem_aplicada(p, insumos)
 
         with st.container(border=True):
-            st.markdown("**Custo da peça**")
-            st.dataframe(interface.estilo_composicao(composicao), hide_index=True, width="stretch",
-                         column_config={"Valor": st.column_config.NumberColumn(format="R$ %.2f")})
-
-        with st.container(border=True):
-            st.markdown("**Preço de venda**")
+            st.markdown("**Preço de venda direta**")
+            c1, c2 = st.columns(2)
             margem_salva = float(a.get("margem_pct", 0) or 0)
-            margem = st.number_input("Margem de lucro (%)", min_value=0.0, max_value=95.0, step=5.0,
+            margem = c1.number_input("Margem de lucro (%)", min_value=0.0, max_value=95.0, step=5.0,
                                      value=margem_salva if margem_salva > 0 else p["margem_pct"],
                                      key=chave("margem"),
-                                     help="Pronta-entrega: 30–50%. Personalizados e peças técnicas: 50–100%.")
-            precos = precificacao.precos_por_plataforma(custo, margem, p, embalagem=embalagem)
+                                     help="Parte do PREÇO que fica de lucro. Pronta-entrega: 30–50%. "
+                                          "Personalizados e peças técnicas: 50–100%.")
+            sugerido = round(precificacao.preco_venda_direta(custo, margem, p, embalagem), 2)
+            preco_salvo = float(a.get("preco_venda", 0) or 0)
+            modo = c2.radio("Preço", ["Usar o sugerido", "Definir manualmente"],
+                            index=1 if preco_salvo > 0 and abs(preco_salvo - sugerido) > 0.009 else 0,
+                            key=chave("modo"), help=f"Sugerido com a margem escolhida: R$ {banco.br(sugerido, 2)}")
+            if modo == "Definir manualmente":
+                preco = st.number_input("Preço de venda (R$)", min_value=0.0, step=0.50, format="%.2f",
+                                        value=preco_salvo if preco_salvo > 0 else sugerido, key=chave("preco"))
+            else:
+                preco = sugerido
+
+            # Os três números que importam, lado a lado
+            custo_total = custo + embalagem
+            lucro_direto = preco - custo_total
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Custo da peça", f"R$ {banco.br(custo_total, 2)}",
+                      help="Produção + insumos + embalagem por pedido (quando entra).")
+            m2.metric("Preço", f"R$ {banco.br(preco, 2)}")
+            m3.metric("Lucro", f"R$ {banco.br(lucro_direto, 2)}",
+                      f"{banco.br(lucro_direto / preco * 100, 0)}%" if preco > 0 else None,
+                      delta_color="normal" if lucro_direto >= 0 else "inverse")
+
+        # ---------- Para onde vai o preço (venda direta ou cada plataforma) ----------
+        precos = precificacao.precos_por_plataforma(custo, margem, p, embalagem=embalagem)
+        canais = {"Venda direta (preço acima)": (preco, 0.0)}
+        for _, linha in precos.iterrows():
+            if pd.notna(linha["Preço sugerido"]):   # plataformas em que o preço sugerido pôde ser calculado
+                canais[f"{linha['Plataforma']} (sugerido)"] = (float(linha["Preço sugerido"]), float(linha["Taxas"]))
+        with st.container(border=True):
+            st.markdown("**Para onde vai o preço**")
+            canal = st.selectbox("Canal de venda", list(canais), key=chave("canal"),
+                                 help="Mostra a divisão do preço na venda direta ou no preço sugerido de cada "
+                                      "plataforma (com as taxas dela).")
+            preco_canal, taxas_canal = canais[canal]
+            lucro_canal = preco_canal - custo_total - taxas_canal
+            nomes_ins = ", ".join(f"{i['rotulo'].split(' — ', 1)[-1]} ({banco.br(i['quantidade'], 2)} {i['unidade']})"
+                                  for i in insumos_custo)
+            det_emb = (f"embalagem por pedido R$ {banco.br(embalagem, 2)} (Configurações)" if embalagem > 0
+                       else "embalagem já no insumo de Embalagem" if insumos_custo else "")
+            partes = [
+                {"nome": "Material", "valor": grupos["Material"],
+                 "detalhe": (f"{banco.br(gramas, 0)} g de filamento + {banco.br(p['perda_pct'], 0)}% de perda"
+                             if gramas > 0 else "nenhum filamento informado")},
+                {"nome": "Máquina", "valor": grupos["Máquina"],
+                 "detalhe": f"{banco.br(tempo_h, 2)} h × R$ {banco.br(p['energia_h'] + p['deprec_h'] + p['manutencao_h'], 2)}/h "
+                            "(energia, depreciação e manutenção)"},
+                {"nome": "Custos fixos", "valor": grupos["Custos fixos"],
+                 "detalhe": f"{banco.br(tempo_h, 2)} h × R$ {banco.br(p['fixo_h'], 2)}/h "
+                            f"(R$ {banco.br(p['total_fixos_mes'], 2)} no mês ÷ {banco.br(p['horas_mes'], 0)} h)"},
+                {"nome": "Mão de obra", "valor": grupos["Mão de obra"],
+                 "detalhe": f"{int(trabalho)} min × R$ {banco.br(p['valor_hora'], 2)}/h (preparo e acabamento)"},
+                {"nome": "Reserva para falhas", "valor": grupos["Reserva para falhas"],
+                 "detalhe": f"{banco.br(p['falhas_pct'], 0)}% sobre os custos acima (menos insumos)"},
+                {"nome": "Insumos e embalagem", "valor": grupos["Insumos"] + embalagem,
+                 "detalhe": " + ".join(t for t in (nomes_ins, det_emb) if t) or "nenhum insumo"},
+                {"nome": "Lucro", "valor": lucro_canal,
+                 "detalhe": f"{banco.br(lucro_canal / preco_canal * 100, 0)}% do preço" if preco_canal > 0 else ""},
+                {"nome": "Taxas da plataforma", "valor": taxas_canal, "detalhe": "comissão e taxa fixa do canal"},
+            ]
+            interface.divisao_preco(partes, preco_canal)
+            if lucro_canal < 0:
+                st.warning("Neste canal o preço não cobre o custo. Aumente o preço ou a margem.")
+
+        with st.expander("Ver o cálculo item a item"):
+            st.dataframe(interface.estilo_composicao(composicao), hide_index=True, width="stretch",
+                         column_order=["Item", "Cálculo", "Valor"],
+                         column_config={"Valor": st.column_config.NumberColumn(format="R$ %.2f")})
+            st.caption("Os parâmetros (energia, impressora, sua hora, custos fixos, falhas) ficam em Configurações.")
+
+        with st.expander("Preço sugerido em cada plataforma"):
             st.dataframe(precos, hide_index=True, width="stretch",
                          column_config={
                              "Preço sugerido": st.column_config.NumberColumn(format="R$ %.2f"),
                              "Taxas": st.column_config.NumberColumn(format="R$ %.2f"),
                              "Lucro": st.column_config.NumberColumn(format="R$ %.2f"),
                          })
-            if embalagem == p["embalagem"]:
-                st.caption(f"Preço = (custo + embalagem por pedido R$ {banco.br(embalagem, 2)} + taxa fixa) "
-                           f"÷ (1 − taxas − margem). Taxas das plataformas em Configurações.")
-            else:
-                st.caption("Preço = (custo + taxa fixa) ÷ (1 − taxas − margem). A embalagem já está no custo "
-                           "pelo insumo de Embalagem, então a embalagem por pedido das Configurações não entra.")
-
-            sugerido = round(precificacao.preco_venda_direta(custo, margem, p, embalagem), 2)
-            preco_salvo = float(a.get("preco_venda", 0) or 0)
-            modo = st.radio("Preço de venda direta", ["Usar o sugerido", "Definir manualmente"],
-                            index=1 if preco_salvo > 0 and abs(preco_salvo - sugerido) > 0.009 else 0,
-                            horizontal=True, key=chave("modo"))
-            if modo == "Definir manualmente":
-                preco = st.number_input("Preço de venda (R$)", min_value=0.0, step=0.50, format="%.2f",
-                                        value=preco_salvo if preco_salvo > 0 else sugerido, key=chave("preco"))
-            else:
-                preco = sugerido
-                st.metric("Preço de venda direta", f"R$ {banco.br(preco, 2)}")
+            st.caption("Preço = (custo da peça + embalagem + taxa fixa) ÷ (1 − taxas − margem). "
+                       "Taxas das plataformas em Configurações.")
 
         # ---------- Custo e preço de cada combinação de cor e tamanho ----------
         cores_validas = [("Cor padrão", filamentos)] + [(v["nome"], v["filamentos"]) for v in variacoes if v["nome"]]
@@ -430,8 +488,7 @@ def formulario(prefixo, atual=None):
                         "Sugerido": precificacao.preco_venda_direta(custo_v, margem, p, embalagem),
                         "Preço": t["preco_venda"],
                     })
-            with st.container(border=True):
-                st.markdown("**Custo e preço por variação**")
+            with st.expander("Custo e preço por variação (cor e tamanho)", expanded=True):
                 st.dataframe(linhas, hide_index=True, width="stretch", column_config={
                     "Filamento": st.column_config.NumberColumn(format="%.1f g"),
                     "Tempo": st.column_config.NumberColumn(format="%.2f h"),

@@ -5,6 +5,7 @@ interface.py — Tudo o que é VISUAL e se repete nas páginas do Sistema WT3D.
 - cabecalho():      título + descrição padronizados no topo de cada página.
 - estilo_status():  pinta de forma discreta as colunas de situação nas tabelas.
 - grafico_cronograma(): o gráfico de Gantt do Plano de Produção.
+- divisao_preco(): barra e lista "para onde vai o preço" do cadastro do produto.
 
 Identidade visual oficial: as cores ficam concentradas aqui (dicionário CORES) e no
 arquivo .streamlit/config.toml (tema do Streamlit com a paleta e a fonte Outfit).
@@ -32,7 +33,32 @@ CORES = {
 _CSS = """
 <style>
     /* Área de trabalho */
-    .block-container {padding-top: 2rem; padding-bottom: 2.5rem; max-width: 1440px;}
+    /* Usa a largura toda da tela (antes ficava limitada a 1440 px, com sobra dos lados) */
+    .block-container {padding-top: 1.6rem; padding-bottom: 2rem; padding-left: 2.5rem;
+        padding-right: 2.5rem; max-width: 100%;}
+
+    /* Painel de custo e preço do produto: fica fixo na tela enquanto o formulário rola */
+    [data-testid="stColumn"]:has(.st-key-painel_preco_novo),
+    [data-testid="stColumn"]:has(.st-key-painel_preco_editar) {position: sticky; top: 3.8rem;
+        align-self: flex-start;}
+    .st-key-painel_preco_novo, .st-key-painel_preco_editar {max-height: calc(100vh - 4.8rem);
+        overflow-y: auto; padding-right: 0.35rem;}
+
+    /* Divisão do preço: barra fina + lista com amostra de cor */
+    .wt3d-barra {display: flex; gap: 2px; height: 8px; margin: 0.4rem 0 0.9rem 0;}
+    .wt3d-barra span {display: block; height: 8px; border-radius: 4px; min-width: 2px;}
+    .wt3d-lista {width: 100%; font-size: 0.9rem; color: #0B1B3A; border-collapse: collapse;}
+    .wt3d-lista td {padding: 0.32rem 0.2rem; vertical-align: top; border: none !important;
+        border-bottom: 1px solid #EEF2F7 !important;}
+    .wt3d-lista, .wt3d-lista tr {border: none !important;}
+    .wt3d-lista td.cor {width: 14px; padding-top: 0.5rem;}
+    .wt3d-lista td.cor i {display: block; width: 10px; height: 10px; border-radius: 3px;}
+    .wt3d-lista td.valor, .wt3d-lista td.pct {text-align: right; white-space: nowrap;
+        font-variant-numeric: tabular-nums;}
+    .wt3d-lista td.pct {color: #5B6678; width: 3.6rem;}
+    .wt3d-lista .sub {display: block; color: #5B6678; font-size: 0.78rem; line-height: 1.25;}
+    .wt3d-lista tr.total td {font-weight: 700; background: #F4F8FF; border-bottom: none;}
+    .wt3d-lista tr.prejuizo td.valor {color: #C62828; font-weight: 700;}
     h1 {font-weight: 800 !important; letter-spacing: -0.02em; margin-bottom: 0 !important;
         color: #0B1B3A;}
     h2, h3 {font-weight: 600 !important; letter-spacing: -0.01em; color: #0B1B3A;}
@@ -202,3 +228,60 @@ def grafico_cronograma(crono, agora):
                      automargin=True, ticksuffix="   ",
                      categoryorder="array", categoryarray=df["rotulo"].tolist())
     return fig
+
+
+# =====================================================================
+# DIVISÃO DO PREÇO (cadastro do produto)
+# =====================================================================
+# Cores das partes, na ordem fixa da paleta padrão validada (guia de gráficos): a cor segue a parte,
+# nunca a posição — uma parte com valor zero simplesmente não aparece na barra.
+CORES_PARTES = {
+    "Material": "#257de0", "Máquina": "#f47230", "Custos fixos": "#00b894", "Mão de obra": "#f2a600",
+    "Reserva para falhas": "#ee7fac", "Insumos e embalagem": "#008a17", "Lucro": "#6a4ce2",
+    "Taxas da plataforma": "#ec4647",
+}
+
+
+def _rs(valor):
+    """R$ no padrão brasileiro."""
+    texto = f"{abs(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("−R$ " if valor < 0 else "R$ ") + texto
+
+
+def divisao_preco(partes, preco):
+    """Mostra para onde vai cada real do preço: barra fina dividida + lista com valor e % do preço.
+
+    partes: lista na ordem de exibição: [{'nome', 'detalhe', 'valor'}, ...] — os 6 grupos de custo,
+            depois 'Lucro' e 'Taxas da plataforma'. Linhas de total são montadas aqui.
+    preco:  preço do canal escolhido (a soma das partes)."""
+    if preco <= 0:
+        st.caption("Informe o filamento e o tempo de impressão para ver a divisão do preço.")
+        return
+    custo = [p for p in partes if p["nome"] not in ("Lucro", "Taxas da plataforma")]
+    venda = [p for p in partes if p["nome"] in ("Lucro", "Taxas da plataforma")]
+
+    # Barra: só as partes positivas, com largura proporcional ao preço
+    blocos = "".join(
+        f'<span style="flex:{p["valor"] / preco:.5f}; background:{CORES_PARTES[p["nome"]]};" '
+        f'title="{p["nome"]}: {_rs(p["valor"])} ({p["valor"] / preco * 100:.0f}% do preço)"></span>'
+        for p in partes if p["valor"] > 0.004)
+
+    def linha(p):
+        cor = CORES_PARTES[p["nome"]]
+        classe = ' class="prejuizo"' if p["nome"] == "Lucro" and p["valor"] < 0 else ""
+        nome = "Prejuízo" if classe else p["nome"]
+        return (f'<tr{classe}><td class="cor"><i style="background:{cor}"></i></td>'
+                f'<td>{nome}<span class="sub">{p["detalhe"]}</span></td>'
+                f'<td class="valor">{_rs(p["valor"])}</td>'
+                f'<td class="pct">{p["valor"] / preco * 100:.0f}%</td></tr>')
+
+    total_custo = sum(p["valor"] for p in custo)
+    html = (f'<div class="wt3d-barra" role="img" aria-label="Divisão do preço de {_rs(preco)}">{blocos}</div>'
+            '<table class="wt3d-lista">'
+            + "".join(linha(p) for p in custo if p["valor"] > 0.004 or p["nome"] == "Material")
+            + f'<tr class="total"><td></td><td>Custo da peça</td><td class="valor">{_rs(total_custo)}</td>'
+              f'<td class="pct">{total_custo / preco * 100:.0f}%</td></tr>'
+            + "".join(linha(p) for p in venda if abs(p["valor"]) > 0.004 or p["nome"] == "Lucro")
+            + f'<tr class="total"><td></td><td>Preço</td><td class="valor">{_rs(preco)}</td>'
+              '<td class="pct">100%</td></tr></table>')
+    st.markdown(html, unsafe_allow_html=True)

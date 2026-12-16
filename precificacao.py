@@ -92,7 +92,35 @@ def calcular_custo(filamentos, horas, minutos_trabalho, p, insumos=None):
         ("Custo total da peça", "", total),
     ]
     composicao = pd.DataFrame(itens, columns=["Item", "Cálculo", "Valor"])
+    composicao["Grupo"] = composicao["Item"].map(_grupo_do_item)
     return composicao, total
+
+
+# Grupos de custo, na ordem em que aparecem na tela (cada linha do cálculo pertence a um grupo)
+GRUPOS_CUSTO = ["Material", "Máquina", "Custos fixos", "Mão de obra", "Reserva para falhas", "Insumos"]
+
+
+def _grupo_do_item(item):
+    """Grupo de uma linha do cálculo ('' = linha de total)."""
+    if item.startswith(("Filamento", "Perda de material")):
+        return "Material"
+    if item in ("Energia", "Depreciação da impressora", "Manutenção e peças"):
+        return "Máquina"
+    if item == "Custos fixos do mês":
+        return "Custos fixos"
+    if item == "Mão de obra":
+        return "Mão de obra"
+    if item.startswith("Reserva para falhas"):
+        return "Reserva para falhas"
+    if item.startswith("Insumo ·"):
+        return "Insumos"
+    return ""
+
+
+def custo_por_grupo(composicao):
+    """Soma do custo por grupo, na ordem de GRUPOS_CUSTO: {'Material': 4.5, 'Máquina': 3.2, ...}."""
+    somas = composicao[composicao["Grupo"] != ""].groupby("Grupo")["Valor"].sum()
+    return {g: float(somas.get(g, 0.0)) for g in GRUPOS_CUSTO}
 
 
 def lista_para_custo(lista):

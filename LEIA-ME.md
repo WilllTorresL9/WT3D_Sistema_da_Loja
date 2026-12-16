@@ -289,6 +289,20 @@ Instalar (uma vez):
 Para desligar: execute **desinstalar**. Para olhar a cada 1 minuto: mude `MINUTOS: 1` e execute instalar
 de novo.
 
+### Tela de produtos e apresentação do preço (16/12/2026)
+- A tela usa a **largura toda** do monitor. No cadastro do produto, os campos ficam em menos linhas
+  (Identificação numa linha; tempos, tamanho e estoque mínimo numa linha; Insumos ao lado do Envio e do
+  Arquivo de impressão).
+- O painel **de custo e preço fica fixo à direita** enquanto o formulário rola (rola sozinho por dentro,
+  se precisar).
+- **Preço de venda direta:** margem, sugerido/manual e três números — Custo da peça, Preço e Lucro (com %).
+- **Para onde vai o preço:** escolha o canal (venda direta ou o preço sugerido de cada plataforma). Uma barra
+  colorida e uma lista mostram quanto vai para Material (filamento + perda), Máquina (energia, depreciação,
+  manutenção), Custos fixos, Mão de obra, Reserva para falhas, Insumos e embalagem, Lucro e Taxas da
+  plataforma — em R$ e em % do preço, com o cálculo resumido embaixo de cada nome.
+- Os detalhes continuam disponíveis em **Ver o cálculo item a item**, **Preço sugerido em cada plataforma** e
+  **Custo e preço por variação**.
+
 ### Insumos (Estoque › Insumos)
 - **Cadastrar insumo:** nome, categoria (Embalagem, Proteção (plástico-bolha), Iluminação, Fixação, Etiqueta e
   adesivo, Outros — ou digite uma nova), unidade (un, m, folha...), preço pago na compra e quantidade que veio.
