@@ -12,9 +12,14 @@ CUSTO DA PEÇA (produto multicor: a parcela do filamento é a soma de cada filam
     fixo_h  = custos fixos do mês ÷ horas de impressão esperadas no mês
     t_MO    = horas de trabalho seu (preparo + acabamento)
 
+    + INSUMOS: Σ(quantidade por peça × custo unitário) — embalagem, plástico-bolha, iluminação...
+      Somados depois da reserva para falhas (não passam pela perda nem pela reserva de falhas).
+
 PREÇO ("de dentro para fora"):
     Preço = (Custo + embalagem + taxa fixa da plataforma) ÷ (1 − taxas% − margem%)
     Assim, depois de pagar as taxas da plataforma, sobra exatamente a margem desejada.
+    Embalagem = "Embalagem por pedido" das Configurações; se o produto já tem um insumo da categoria
+    Embalagem, ela vale 0 (a embalagem já entrou no custo pelo insumo — não conta duas vezes).
 """
 
 import pandas as pd
@@ -34,11 +39,13 @@ def parametros():
     return p
 
 
-def calcular_custo(filamentos, horas, minutos_trabalho, p):
+def calcular_custo(filamentos, horas, minutos_trabalho, p, insumos=None):
     """Calcula o custo da peça item a item. Devolve a tabela de composição e o custo total.
 
     filamentos: lista com um item por filamento usado na peça (produto multicor = vários itens):
         [{"rotulo": "F001 — PLA Azul", "gramas": 35.0, "preco_kg": 100.0}, ...]
+    insumos: lista dos insumos por peça (veja insumos_para_custo):
+        [{"rotulo": "I001 — Caixa kraft", "quantidade": 1.0, "unidade": "un", "custo_unit": 1.20}, ...]
     """
     br = banco.br
     itens = []
@@ -62,7 +69,14 @@ def calcular_custo(filamentos, horas, minutos_trabalho, p):
     mao_de_obra = horas_mo * p["valor_hora"]
     subtotal = filamento + perda + energia + depreciacao + manutencao + fixos + mao_de_obra
     falhas = subtotal * p["falhas_pct"] / 100
-    total = subtotal + falhas
+    # Insumos: quantidade por peça × custo unitário (fora da perda e da reserva de falhas)
+    linhas_insumos, total_insumos = [], 0.0
+    for i in insumos or []:
+        valor_i = i["quantidade"] * i["custo_unit"]
+        total_insumos += valor_i
+        linhas_insumos.append((f"Insumo · {i['rotulo']}",
+                               f"{br(i['quantidade'], 2)} {i['unidade']} × R$ {br(i['custo_unit'], 2)}", valor_i))
+    total = subtotal + falhas + total_insumos
 
     h = br(horas, 2)
     itens += [
@@ -74,6 +88,7 @@ def calcular_custo(filamentos, horas, minutos_trabalho, p):
         ("Mão de obra", f"{br(horas_mo, 2)} h × R$ {br(p['valor_hora'], 2)}/h", mao_de_obra),
         ("Subtotal", "", subtotal),
         (f"Reserva para falhas ({br(p['falhas_pct'], 0)}%)", f"R$ {br(subtotal, 2)} × {br(p['falhas_pct'], 0)}%", falhas),
+    ] + linhas_insumos + [
         ("Custo total da peça", "", total),
     ]
     composicao = pd.DataFrame(itens, columns=["Item", "Cálculo", "Valor"])
@@ -87,9 +102,29 @@ def lista_para_custo(lista):
              "preco_kg": banco.preco_filamento_kg(f["filamento_codigo"])} for f in lista]
 
 
-def precos_por_plataforma(custo, margem_pct, p, tabela_plataformas=None):
+def insumos_para_custo(lista):
+    """Converte os insumos de um produto ({insumo_codigo, quantidade}) no formato do cálculo,
+    buscando o custo unitário atual de cada insumo. Insumo apagado do cadastro é ignorado."""
+    itens = []
+    for i in lista:
+        d = banco.dados_insumo(i["insumo_codigo"])
+        if d and float(i["quantidade"]) > 0:
+            itens.append({"rotulo": f"{d['codigo']} — {d['nome']}", "quantidade": float(i["quantidade"]),
+                          "unidade": d["unidade"], "custo_unit": float(d["custo_unitario"])})
+    return itens
+
+
+def embalagem_aplicada(p, lista_insumos=None):
+    """Embalagem por pedido usada no preço: a das Configurações, ou 0 se o produto já tem insumo de
+    Embalagem (a embalagem já está no custo pelo insumo)."""
+    return 0.0 if lista_insumos and banco.usa_embalagem(lista_insumos) else p["embalagem"]
+
+
+def precos_por_plataforma(custo, margem_pct, p, tabela_plataformas=None, embalagem=None):
     """Preço sugerido em cada plataforma ativa.
-    Plataformas com faixa de preço (ex.: Shopee) só aparecem se o preço calculado cair na faixa."""
+    Plataformas com faixa de preço (ex.: Shopee) só aparecem se o preço calculado cair na faixa.
+    embalagem: valor por pedido a somar (None = o das Configurações)."""
+    embalagem = p["embalagem"] if embalagem is None else embalagem
     if tabela_plataformas is None:
         tabela_plataformas = banco.plataformas()
     ativas = tabela_plataformas[tabela_plataformas["ativo"] != "Não"]
@@ -102,7 +137,7 @@ def precos_por_plataforma(custo, margem_pct, p, tabela_plataformas=None):
             linhas.append({"Plataforma": pl.nome, "Preço sugerido": None, "Taxas": None,
                            "Lucro": None, "Observação": "Taxas + margem passam de 100%"})
             continue
-        preco = (custo + p["embalagem"] + pl.taxa_fixa) / divisor
+        preco = (custo + embalagem + pl.taxa_fixa) / divisor
         # Confere se o preço caiu dentro da faixa da plataforma (faixa_ate = 0 significa "sem limite")
         dentro = preco >= pl.faixa_de and (pl.faixa_ate <= 0 or preco <= pl.faixa_ate)
         if not dentro:
@@ -113,17 +148,19 @@ def precos_por_plataforma(custo, margem_pct, p, tabela_plataformas=None):
     return pd.DataFrame(linhas, columns=["Plataforma", "Preço sugerido", "Taxas", "Lucro", "Observação"])
 
 
-def preco_venda_direta(custo, margem_pct, p):
-    """Preço sugerido para venda direta (sem taxa de plataforma)."""
+def preco_venda_direta(custo, margem_pct, p, embalagem=None):
+    """Preço sugerido para venda direta (sem taxa de plataforma). embalagem None = a das Configurações."""
+    embalagem = p["embalagem"] if embalagem is None else embalagem
     divisor = 1 - margem_pct / 100
-    return (custo + p["embalagem"]) / divisor if divisor > 0 else 0.0
+    return (custo + embalagem) / divisor if divisor > 0 else 0.0
 
 
 def custo_do_produto(linha, p):
     """Custo ATUAL de um produto já cadastrado (recalculado com as Configurações e preços de hoje)."""
     filamentos = lista_para_custo(banco.filamentos_do_produto(linha["codigo"]))
     _, total = calcular_custo(filamentos, float(linha["tempo_impressao_h"]),
-                              float(linha["tempo_trabalho_min"]), p)
+                              float(linha["tempo_trabalho_min"]), p,
+                              insumos_para_custo(banco.insumos_do_produto(linha["codigo"])))
     return total
 
 
@@ -132,5 +169,11 @@ def custo_variacao(linha, cor, tamanho, p):
     Usa os filamentos da cor e o consumo/tempo do tamanho (veja banco.consumo_variacao)."""
     c = banco.consumo_variacao(linha["codigo"], cor, tamanho, produto=dict(linha))
     _, total = calcular_custo(lista_para_custo(c["filamentos"]), c["tempo_h"],
-                              float(linha["tempo_trabalho_min"]), p)
+                              float(linha["tempo_trabalho_min"]), p,
+                              insumos_para_custo(banco.insumos_do_produto(linha["codigo"])))
     return total
+
+
+def embalagem_do_produto(codigo, p):
+    """Embalagem por pedido aplicada a um produto já cadastrado (0 se ele usa insumo de Embalagem)."""
+    return embalagem_aplicada(p, banco.insumos_do_produto(codigo))

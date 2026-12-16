@@ -16,6 +16,7 @@ As páginas do sistema só chamam as funções daqui — elas não precisam sabe
 
 import os
 from datetime import datetime, timedelta
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -33,6 +34,14 @@ MOTIVOS = ["Produção", "Venda", "Compra/Recebimento", "Brinde/Amostra",
            "Perda/Defeito", "Ajuste de contagem", "Outro"]
 MOTIVOS_FILAMENTO = ["Compra", "Uso em produção", "Teste/Calibração", "Perda",
                      "Ajuste de contagem", "Outro"]
+# Insumos: tudo o que vai junto com a peça além do filamento (embalagem, plástico-bolha, iluminação...).
+# Categoria nova digitada no cadastro também é aceita. A categoria "Embalagem" tem uma regra no preço:
+# produto que usa insumo de Embalagem não soma a "Embalagem por pedido" das Configurações (evita contar 2x).
+CATEGORIAS_INSUMO = ["Embalagem", "Proteção (plástico-bolha)", "Iluminação", "Fixação (ímã, parafuso, cola)",
+                     "Etiqueta e adesivo", "Outros"]
+CATEGORIA_EMBALAGEM = "Embalagem"
+UNIDADES_INSUMO = ["un", "par", "m", "cm", "g", "ml", "folha"]
+MOTIVOS_INSUMO = ["Compra", "Uso em produção", "Perda/avaria", "Ajuste de contagem", "Outro"]
 PRIORIDADES = ["Alta", "Média", "Baixa"]
 STATUS_ABERTOS = ["Planejado", "Imprimindo"]        # ordens que ainda estão na fila
 STATUS_FECHADOS = ["Concluído", "Cancelado"]         # ordens encerradas
@@ -49,7 +58,9 @@ COLUNAS = {
                  "filamento_g", "custo", "preco_venda", "estoque_minimo", "ativo", "criado_em",
                  "filamento_codigo", "tempo_trabalho_min", "margem_pct", "tamanho_padrao",
                  # Envio (frete do site): peso já embalado (g) e embalagem "CxLxA" em cm — tamanho padrão
-                 "peso_g", "embalagem_cm"],
+                 "peso_g", "embalagem_cm",
+                 # Caminho do arquivo para imprimir (.3mf / .stl) no computador — só o caminho, nada vai p/ nuvem
+                 "arquivo_impressao"],
     # variacao = texto para leitura ("Vermelho · Grande"); cor/tamanho vazios = padrão do produto
     "movimentacoes": ["data", "codigo", "tipo", "quantidade", "origem", "observacao", "variacao",
                       "cor", "tamanho"],
@@ -72,6 +83,12 @@ COLUNAS = {
     "filamentos": ["codigo", "material", "cor", "marca", "preco_kg", "peso_rolo_g",
                    "estoque_minimo_g", "ativo", "criado_em"],
     "mov_filamentos": ["data", "codigo", "tipo", "gramas", "origem", "observacao"],
+    # Insumos (embalagem, plástico-bolha, iluminação...). custo_unitario = preco_compra ÷ qtd_compra.
+    "insumos": ["codigo", "nome", "categoria", "unidade", "preco_compra", "qtd_compra", "custo_unitario",
+                "estoque_minimo", "ativo", "criado_em"],
+    "mov_insumos": ["data", "codigo", "tipo", "quantidade", "origem", "observacao"],
+    # Insumos de cada produto: quantidade POR PEÇA (vale para todas as cores e tamanhos)
+    "produto_insumos": ["codigo_produto", "insumo_codigo", "quantidade"],
     "clientes": ["codigo", "nome", "sobrenome", "local", "telefone", "criado_em", "cpf", "email"],
     "configuracoes": ["chave", "valor"],
     "custos_fixos": ["descricao", "valor"],
@@ -116,6 +133,9 @@ NUMERICAS = {
     "produto_fotos": ["ordem"],
     "filamentos": ["preco_kg", "peso_rolo_g", "estoque_minimo_g"],
     "mov_filamentos": ["gramas"],
+    "insumos": ["preco_compra", "qtd_compra", "custo_unitario", "estoque_minimo"],
+    "mov_insumos": ["quantidade"],
+    "produto_insumos": ["quantidade"],
     "clientes": [],
     "configuracoes": ["valor"],
     "custos_fixos": ["valor"],
@@ -322,6 +342,10 @@ def atualizar_linha(nome, coluna_chave, chave, campos):
     df = ler(nome)
     filtro = df[coluna_chave] == chave
     for coluna, valor in campos.items():
+        # Coluna que veio só com inteiros (ex.: preço 0) não aceita centavos no pandas novo:
+        # nesse caso a coluna passa a ser decimal (ou texto) antes de gravar.
+        if coluna in df.columns and pd.api.types.is_integer_dtype(df[coluna]) and not isinstance(valor, (int, np.integer)):
+            df[coluna] = df[coluna].astype(float if isinstance(valor, (float, np.floating)) else object)
         df.loc[filtro, coluna] = valor
     salvar_tudo(nome, df)
 
@@ -735,6 +759,115 @@ def preco_filamento_kg(codigo):
 
 
 # =====================================================================
+# 7b. INSUMOS (embalagem, plástico-bolha, iluminação...)
+# =====================================================================
+
+def tabela_insumos():
+    """Insumos ativos com saldo, quanto a fila vai usar, situação e valor em estoque."""
+    insumos = ler("insumos")
+    insumos = insumos[insumos["ativo"] != "Não"].copy()
+
+    mov = ler("mov_insumos")
+    qtd_sinal = mov["quantidade"].where(mov["tipo"] == "Entrada", -mov["quantidade"])
+    saldo = qtd_sinal.groupby(mov["codigo"]).sum()
+    insumos["saldo"] = pd.to_numeric(insumos["codigo"].map(saldo), errors="coerce").fillna(0.0)
+
+    # Uso previsto pelas ordens abertas (quantidade por peça × peças da ordem)
+    producao = ler("producao")
+    abertas = producao[producao["status"].isin(STATUS_ABERTOS)]
+    comp = ler("produto_insumos")
+    uso = {}
+    for o in abertas.itertuples():
+        for l in comp[comp["codigo_produto"] == o.codigo].itertuples():
+            uso[l.insumo_codigo] = uso.get(l.insumo_codigo, 0.0) + o.quantidade * l.quantidade
+    insumos["na_fila"] = pd.to_numeric(insumos["codigo"].map(pd.Series(uso, dtype=float)),
+                                       errors="coerce").fillna(0.0)
+
+    insumos["situacao"] = np.select(
+        [insumos["saldo"] <= 0,
+         insumos["saldo"] < insumos["estoque_minimo"],
+         insumos["saldo"] < insumos["na_fila"]],
+        ["Zerado", "Baixo", "Insuficiente p/ fila"], default="OK")
+    insumos["valor_estoque"] = insumos["saldo"] * insumos["custo_unitario"]
+    return insumos
+
+
+def opcoes_insumos():
+    """Opções para listas de seleção: 'I001 — Caixa kraft 10x10 (un · R$ 1,20)' -> 'I001'."""
+    insumos = ler("insumos")
+    insumos = insumos[insumos["ativo"] != "Não"]
+    return {f"{l.codigo} — {l.nome} ({l.unidade} · R$ {br(l.custo_unitario, 2)})": l.codigo
+            for l in insumos.itertuples()}
+
+
+def categorias_insumos():
+    """Categorias de insumo: lista padrão + as que já foram usadas no cadastro (sem repetir)."""
+    usadas = [c for c in ler("insumos")["categoria"].astype(str).str.strip() if c]
+    return list(dict.fromkeys(CATEGORIAS_INSUMO + usadas))
+
+
+def dados_insumo(codigo):
+    """Linha do insumo (nome, categoria, unidade, custo...) ou None se não existir."""
+    insumos = ler("insumos")
+    linha = insumos[insumos["codigo"] == codigo]
+    return linha.iloc[0].to_dict() if not linha.empty else None
+
+
+def insumos_do_produto(codigo):
+    """Insumos de um produto: [{'insumo_codigo': 'I001', 'quantidade': 1.0}, ...] (quantidade por peça)."""
+    comp = ler("produto_insumos")
+    comp = comp[(comp["codigo_produto"] == codigo) & (comp["quantidade"] > 0)]
+    return [{"insumo_codigo": l.insumo_codigo, "quantidade": float(l.quantidade)} for l in comp.itertuples()]
+
+
+def salvar_insumos_produto(codigo, lista):
+    """Grava os insumos do produto (substitui os que existiam). lista = [{insumo_codigo, quantidade}]."""
+    comp = ler("produto_insumos")
+    comp = comp[comp["codigo_produto"] != codigo]
+    novas = pd.DataFrame([{"codigo_produto": codigo, "insumo_codigo": i["insumo_codigo"],
+                           "quantidade": round(float(i["quantidade"]), 3)}
+                          for i in lista if i["insumo_codigo"] and float(i["quantidade"]) > 0],
+                         columns=COLUNAS["produto_insumos"])
+    salvar_tudo("produto_insumos", pd.concat([comp, novas], ignore_index=True))
+
+
+def descricao_insumos(codigo):
+    """Texto curto com os insumos do produto. Ex.: 'I001 1 un + I002 0,5 m'."""
+    partes = []
+    for i in insumos_do_produto(codigo):
+        d = dados_insumo(i["insumo_codigo"])
+        unidade = d["unidade"] if d else ""
+        partes.append(f"{i['insumo_codigo']} {br(i['quantidade'], 2).rstrip('0').rstrip(',')} {unidade}".strip())
+    return " + ".join(partes)
+
+
+def usa_embalagem(lista):
+    """True se algum insumo da lista ({insumo_codigo, ...}) for da categoria Embalagem."""
+    for i in lista:
+        d = dados_insumo(i["insumo_codigo"])
+        if d and str(d["categoria"]).strip().lower().startswith(CATEGORIA_EMBALAGEM.lower()):
+            return True
+    return False
+
+
+# ---------- Arquivo de impressão (caminho no computador) ----------
+
+PROTOCOLO_ABRIR = "wt3d-abrir"   # registrado no Windows pelo ferramentas_windows/instalar_abrir_pasta_wt3d.ps1
+
+
+def limpar_caminho(texto):
+    """Limpa o caminho colado: tira aspas do "Copiar como caminho" do Windows e espaços nas pontas."""
+    return str(texto or "").strip().strip('"').strip("'").strip()
+
+
+def link_abrir_pasta(caminho):
+    """Link que o Windows (com o instalador da WT3D) entende e abre a pasta do arquivo no Explorador.
+    Ex.: C:\\WT3D\\peca.3mf -> wt3d-abrir:C%3A%5CWT3D%5Cpeca.3mf ('' se não houver caminho)."""
+    caminho = limpar_caminho(caminho)
+    return f"{PROTOCOLO_ABRIR}:{quote(caminho, safe='')}" if caminho else ""
+
+
+# =====================================================================
 # 8. ESTOQUE DE PRODUTOS E PRODUÇÃO
 # =====================================================================
 
@@ -857,7 +990,7 @@ def criar_ordem(codigo, quantidade, prioridade, data_prevista, observacao="", cl
 
 def atualizar_status_ordem(id_ordem, novo_status):
     """Muda o status de uma ordem.
-    Se for 'Concluído': as peças ENTRAM no estoque e o filamento usado SAI do estoque de filamentos."""
+    Se for 'Concluído': as peças ENTRAM no estoque e o filamento e os insumos usados SAEM do estoque."""
     producao = ler("producao")
     linhas = producao.index[producao["id"] == id_ordem]
     if len(linhas) == 0:
@@ -891,6 +1024,15 @@ def atualizar_status_ordem(id_ordem, novo_status):
                 adicionar("mov_filamentos", {
                     "data": agora(), "codigo": fil["filamento_codigo"], "tipo": "Saída",
                     "gramas": round(gramas, 1), "origem": "Uso em produção",
+                    "observacao": f"Ordem {id_ordem}",
+                })
+        # 3) Baixa dos INSUMOS do produto (quantidade por peça × peças da ordem)
+        for ins in insumos_do_produto(codigo):
+            usado = quantidade * ins["quantidade"]
+            if usado > 0:
+                adicionar("mov_insumos", {
+                    "data": agora(), "codigo": ins["insumo_codigo"], "tipo": "Saída",
+                    "quantidade": round(usado, 3), "origem": "Uso em produção",
                     "observacao": f"Ordem {id_ordem}",
                 })
 

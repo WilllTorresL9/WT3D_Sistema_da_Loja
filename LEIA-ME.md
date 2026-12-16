@@ -20,6 +20,7 @@ Tecnologia: Streamlit + GitHub + Google Sheets.
 | Cadastros | **Clientes** | Nome, sobrenome, local, telefone, CPF e e-mail (código automático C001…). Busca e edição. Clientes das compras do site são cadastrados sozinhos. |
 | Estoque | **Produtos acabados** | Saldo, entradas e saídas, histórico. |
 | Estoque | **Filamentos** | Cadastro de filamentos (preço do rolo → preço/kg), entradas em rolos ou gramas, consumo previsto da fila, alertas e histórico. |
+| Estoque | **Insumos** | Embalagens, plástico-bolha, iluminação e outros materiais: cadastro (preço pago ÷ quantidade que veio = custo unitário), entradas e saídas, uso previsto da fila, alertas e histórico. O produto escolhe os insumos por peça; o custo entra no preço e a baixa é automática ao concluir a ordem. |
 | Loja virtual | **Catálogo do site** | Escolhe quais produtos aparecem no site, com nome, **categorias (filtros do site)**, preço (venda direta, outro preço ou sob consulta), descrição, detalhes, cores, foto e selos. Ao salvar, atualiza a aba `catalogo_site`, que o site lê. |
 | Loja virtual | **Pedidos do site** | Pedidos pagos no site (Mercado Pago): lista com filtro, detalhe (cliente, endereço, frete, itens, pagamento), **Criar ordem de produção** (uma por item, com cliente automático e opção de usar o estoque), código de rastreio e situação (pronto, enviado, retirado, cancelado). |
 | Sistema | **Configurações** | Parâmetros de custo, custos fixos mensais e **plataformas de venda** (taxa fixa + comissão %). |
@@ -32,7 +33,12 @@ Tecnologia: Streamlit + GitHub + Google Sheets.
 C = [ Σ(g × p_g) × (1 + perda)
       + h × (kWh × tarifa + depreciação + manutenção + fixo_h)
       + t_MO × valor_h ] × (1 + falhas)
+    + Σ(quantidade por peça × custo unitário do insumo)
 ```
+
+Insumos (embalagem, plástico-bolha, iluminação...) entram depois da reserva de falhas. Se o produto usa um
+insumo da categoria **Embalagem**, a "Embalagem por pedido" das Configurações não entra no preço dele
+(a embalagem já está no custo — não conta duas vezes).
 
 | Item | De onde vem |
 |---|---|
@@ -70,6 +76,9 @@ wt3d-sistema/
 ├── apps_script/
 │   ├── fotos_drive.gs      ← ponte de fotos (Google Apps Script — roda na sua conta do Google)
 │   └── avisos_pedidos.gs   ← aviso por e-mail de venda nova do site (Apps Script)
+├── ferramentas_windows/
+│   ├── instalar_abrir_pasta_wt3d.ps1    ← instala o botão "Abrir pasta" no Windows (uma vez)
+│   └── desinstalar_abrir_pasta_wt3d.ps1 ← desfaz o instalador
 ├── assets/                 ← logos oficiais (Horizontal e Ícone, Colorido e Negativo-Marinho)
 ├── static/                 ← fonte Outfit (arquivo da fonte + licença OFL)
 ├── paginas/
@@ -79,6 +88,7 @@ wt3d-sistema/
 │   ├── clientes.py
 │   ├── estoque.py
 │   ├── filamentos.py
+│   ├── insumos.py          ← Estoque de insumos (embalagem, plástico-bolha, iluminação...)
 │   ├── site.py             ← Catálogo do site (novo na v04)
 │   ├── pedidos_site.py     ← Pedidos do site (Mercado Pago)
 │   └── configuracoes.py
@@ -278,6 +288,31 @@ Instalar (uma vez):
 4. Escolha **testarAviso** › Executar: deve chegar o e-mail "WT3D — teste de aviso de vendas".
 Para desligar: execute **desinstalar**. Para olhar a cada 1 minuto: mude `MINUTOS: 1` e execute instalar
 de novo.
+
+### Insumos (Estoque › Insumos)
+- **Cadastrar insumo:** nome, categoria (Embalagem, Proteção (plástico-bolha), Iluminação, Fixação, Etiqueta e
+  adesivo, Outros — ou digite uma nova), unidade (un, m, folha...), preço pago na compra e quantidade que veio.
+  Custo unitário = preço ÷ quantidade (ex.: R$ 60 por 50 caixas = R$ 1,20 a caixa). Estoque inicial opcional.
+- **Produtos › seção Insumos:** escolha os insumos e a quantidade **por peça** (vale para todas as cores e
+  tamanhos). O custo aparece na tabela Custo da peça, linha a linha.
+- **Ordem concluída:** a quantidade usada (por peça × peças) sai sozinha do estoque de insumos.
+- Editar o preço de um insumo muda o custo de todos os produtos que o usam (lista de produtos = custo atual).
+
+### Arquivo de impressão e botão "Abrir pasta"
+- **Produtos › Arquivo de impressão:** cole o caminho do .3mf/.stl. No Windows: selecione o arquivo, segure
+  **Shift**, botão direito › **Copiar como caminho**, e cole (as aspas saem sozinhas). Nada vai para a nuvem:
+  o sistema guarda só o texto do caminho.
+- **Abrir pasta** (no cadastro e na coluna Arquivo da lista de produtos) abre o Explorador na pasta do
+  arquivo, com ele selecionado. Se o arquivo foi movido, abre a pasta mais próxima que ainda existir.
+- **Instalar uma vez em cada computador** (navegador nenhum deixa um site abrir pastas sozinho):
+  1. Baixe `ferramentas_windows/instalar_abrir_pasta_wt3d.ps1`.
+  2. Botão direito no arquivo › **Executar com o PowerShell** (se perguntar sobre a política de execução,
+     responda Sim). Não precisa de administrador.
+  3. No primeiro clique em "Abrir pasta", o Chrome pergunta se pode abrir o aplicativo: marque
+     **Sempre permitir** e clique em Abrir.
+  - Segurança: o instalador só registra o endereço `wt3d-abrir:` para o seu usuário. Ele só abre **pastas**
+    no Explorador (nunca executa arquivos) e só aceita caminhos do próprio computador (C:\..., D:\...).
+  - Para desfazer: `desinstalar_abrir_pasta_wt3d.ps1` (mesmo jeito).
 
 ## 9. Identidade visual (Versão 1.0)
 

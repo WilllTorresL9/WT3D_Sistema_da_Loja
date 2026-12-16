@@ -141,6 +141,7 @@ menu = st.navigation({
     "Estoque": [
         st.Page("paginas/estoque.py", title="Produtos acabados", icon=":material/warehouse:"),
         st.Page("paginas/filamentos.py", title="Filamentos", icon=":material/layers:"),
+        st.Page("paginas/insumos.py", title="Insumos", icon=":material/package_2:"),
     ],
     "Loja virtual": [
         st.Page("paginas/site.py", title="Catálogo do site", icon=":material/storefront:"),

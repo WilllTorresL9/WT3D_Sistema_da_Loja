@@ -2,8 +2,9 @@
 produtos.py — Página PRODUTOS.
 
 Aba 1: Cadastrar produto — dados, categoria (dá para criar nova), filamentos da cor padrão,
-        variações de cor (cada uma com seus filamentos), tamanho padrão e variações de tamanho,
-        fotos de anúncio (com capa) e precificação (custo calculado na hora).
+        insumos (embalagem, plástico-bolha, iluminação...), caminho do arquivo de impressão
+        (com o botão Abrir pasta), envio, variações de cor (cada uma com seus filamentos),
+        tamanho padrão e variações de tamanho, fotos de anúncio (com capa) e precificação.
 Aba 2: Editar produto   — mesmo formulário, já preenchido com o produto escolhido.
 Aba 3: Lista de produtos — visão geral com foto, custo atual, preço e margem.
 
@@ -60,6 +61,36 @@ def editor_filamentos(chave, atuais, opcoes_fil, rotulo_qtd="Quantidade de filam
         st.warning("O mesmo filamento foi escolhido mais de uma vez. Se for a mesma cor, "
                    "some as gramas numa linha só.")
     return filamentos
+
+
+def editor_insumos(chave, atuais):
+    """Editor dos insumos do produto (quantidade POR PEÇA). atuais = [{insumo_codigo, quantidade}].
+    Devolve a lista [{insumo_codigo, quantidade}] (só as linhas com insumo e quantidade > 0)."""
+    opcoes = banco.opcoes_insumos()
+    for i in atuais:   # insumo que ficou inativo mas o produto ainda usa
+        if i["insumo_codigo"] not in opcoes.values():
+            opcoes[f"{i['insumo_codigo']} (inativo)"] = i["insumo_codigo"]
+    if not opcoes:
+        st.info("Nenhum insumo cadastrado ainda. Cadastre em Estoque › Insumos (embalagem, plástico-bolha, "
+                "iluminação...) e depois escolha aqui.")
+        return []
+    codigos = list(opcoes.values())
+    qtd = st.number_input("Quantidade de insumos no produto", min_value=0, step=1, value=len(atuais),
+                          key=chave("qtdins"), help="0 = o produto não usa insumos.")
+    escolhidos = []
+    for i in range(int(qtd)):
+        atual = atuais[i] if i < len(atuais) else {"insumo_codigo": "", "quantidade": 1.0}
+        c1, c2 = st.columns([3, 1])
+        rotulo = c1.selectbox(f"Insumo {i + 1}", list(opcoes), key=chave(f"ins{i}"),
+                              index=_indice(codigos, atual["insumo_codigo"]))
+        qtd_i = c2.number_input("Quantidade por peça", min_value=0.0, step=1.0, format="%.2f",
+                                value=float(atual["quantidade"]), key=chave(f"insq{i}"),
+                                help="Na unidade do insumo (un, m, folha...). Ex.: 1 caixa; 0,30 m de plástico-bolha.")
+        escolhidos.append({"insumo_codigo": opcoes[rotulo], "quantidade": qtd_i})
+    usados = [i["insumo_codigo"] for i in escolhidos]
+    if len(usados) != len(set(usados)):
+        st.warning("O mesmo insumo foi escolhido mais de uma vez. Some as quantidades numa linha só.")
+    return [i for i in escolhidos if i["quantidade"] > 0]
 
 
 def _para_custo(filamentos, fator=1.0):
@@ -138,6 +169,36 @@ def formulario(prefixo, atual=None):
             minimo = c2.number_input("Estoque mínimo (peças)", min_value=0, step=1,
                                      value=int(a.get("estoque_minimo", 0)), key=chave("min"),
                                      help="Abaixo disso o sistema avisa que precisa produzir.")
+
+        # ---------- Insumos: embalagem, plástico-bolha, iluminação... (custo entra no preço) ----------
+        with st.container(border=True):
+            st.markdown("**Insumos**  ·  por peça")
+            st.caption("Materiais que vão junto com a peça. O custo (quantidade × custo unitário) entra no "
+                       "custo da peça, e ao concluir a ordem o que foi usado sai do estoque de insumos.")
+            insumos = editor_insumos(chave, banco.insumos_do_produto(a["codigo"]) if a.get("codigo") else [])
+            insumos_custo = precificacao.insumos_para_custo(insumos)
+            if insumos_custo:
+                total_ins = sum(i["quantidade"] * i["custo_unit"] for i in insumos_custo)
+                st.caption(f"Custo dos insumos por peça: R$ {banco.br(total_ins, 2)}")
+
+        # ---------- Arquivo de impressão: só o caminho no computador (nada vai para a nuvem) ----------
+        with st.container(border=True):
+            st.markdown("**Arquivo de impressão**")
+            caminho = banco.limpar_caminho(st.text_input(
+                "Caminho do arquivo (.3mf ou .stl) no computador", value=a.get("arquivo_impressao", ""),
+                key=chave("arquivo"),
+                placeholder=r"Ex.: C:\Users\Willians\Desktop\WT3D\05_Produtos\P001\Impressao\peca.3mf",
+                help="No Windows: selecione o arquivo, segure Shift, clique com o botão direito e escolha "
+                     "\"Copiar como caminho\". Cole aqui (as aspas são retiradas sozinhas). "
+                     "O arquivo continua só no seu computador."))
+            if caminho:
+                c1, c2 = st.columns([1, 3])
+                c1.link_button("Abrir pasta", banco.link_abrir_pasta(caminho), icon=":material/folder_open:",
+                               help="Abre a pasta do arquivo no Explorador do Windows, com o arquivo selecionado. "
+                                    "Funciona no computador onde o instalador \"Abrir pasta WT3D\" foi executado.")
+                c2.code(caminho, language=None)
+                st.caption("Na primeira vez, o navegador pergunta se pode abrir o \"WT3D Abrir pasta\": marque "
+                           "para sempre permitir. O botão só funciona no computador com o instalador (veja o LEIA-ME).")
 
         # ---------- Envio: peso embalado e embalagem (para o frete do site) ----------
         with st.container(border=True):
@@ -301,7 +362,10 @@ def formulario(prefixo, atual=None):
     # ---------------- Coluna da direita: custo e preço ----------------
     with direita:
         tempo_h = horas + minutos / 60
-        composicao, custo = precificacao.calcular_custo(_para_custo(filamentos), tempo_h, trabalho, p)
+        composicao, custo = precificacao.calcular_custo(_para_custo(filamentos), tempo_h, trabalho, p,
+                                                        insumos_custo)
+        # Embalagem por pedido: 0 se o produto já tem insumo de Embalagem (não conta duas vezes)
+        embalagem = precificacao.embalagem_aplicada(p, insumos)
 
         with st.container(border=True):
             st.markdown("**Custo da peça**")
@@ -315,17 +379,21 @@ def formulario(prefixo, atual=None):
                                      value=margem_salva if margem_salva > 0 else p["margem_pct"],
                                      key=chave("margem"),
                                      help="Pronta-entrega: 30–50%. Personalizados e peças técnicas: 50–100%.")
-            precos = precificacao.precos_por_plataforma(custo, margem, p)
+            precos = precificacao.precos_por_plataforma(custo, margem, p, embalagem=embalagem)
             st.dataframe(precos, hide_index=True, width="stretch",
                          column_config={
                              "Preço sugerido": st.column_config.NumberColumn(format="R$ %.2f"),
                              "Taxas": st.column_config.NumberColumn(format="R$ %.2f"),
                              "Lucro": st.column_config.NumberColumn(format="R$ %.2f"),
                          })
-            st.caption(f"Preço = (custo + embalagem R$ {banco.br(p['embalagem'], 2)} + taxa fixa) "
-                       f"÷ (1 − taxas − margem). Taxas das plataformas em Configurações.")
+            if embalagem == p["embalagem"]:
+                st.caption(f"Preço = (custo + embalagem por pedido R$ {banco.br(embalagem, 2)} + taxa fixa) "
+                           f"÷ (1 − taxas − margem). Taxas das plataformas em Configurações.")
+            else:
+                st.caption("Preço = (custo + taxa fixa) ÷ (1 − taxas − margem). A embalagem já está no custo "
+                           "pelo insumo de Embalagem, então a embalagem por pedido das Configurações não entra.")
 
-            sugerido = round(precificacao.preco_venda_direta(custo, margem, p), 2)
+            sugerido = round(precificacao.preco_venda_direta(custo, margem, p, embalagem), 2)
             preco_salvo = float(a.get("preco_venda", 0) or 0)
             modo = st.radio("Preço de venda direta", ["Usar o sugerido", "Definir manualmente"],
                             index=1 if preco_salvo > 0 and abs(preco_salvo - sugerido) > 0.009 else 0,
@@ -344,8 +412,8 @@ def formulario(prefixo, atual=None):
             t["fator"] = t["gramas_total"] / gramas if gramas > 0 and t["gramas_total"] > 0 else 1.0
             t["tempo_usado"] = t["tempo_h"] if t["tempo_h"] > 0 else tempo_h * t["fator"]
             _, custo_t = precificacao.calcular_custo(_para_custo(filamentos, t["fator"]), t["tempo_usado"],
-                                                     trabalho, p)
-            t["sugerido"] = round(precificacao.preco_venda_direta(custo_t, margem, p), 2)
+                                                     trabalho, p, insumos_custo)
+            t["sugerido"] = round(precificacao.preco_venda_direta(custo_t, margem, p, embalagem), 2)
             t["preco_venda"] = t["preco_manual"] if t["preco_manual"] > 0 else t["sugerido"]
         if len(cores_validas) > 1 or tam_validos:
             linhas = []
@@ -354,12 +422,12 @@ def formulario(prefixo, atual=None):
             for nome_cor, fil_cor in cores_validas:
                 for t in tamanhos_tab:
                     _, custo_v = precificacao.calcular_custo(_para_custo(fil_cor, t["fator"]),
-                                                             t["tempo_usado"], trabalho, p)
+                                                             t["tempo_usado"], trabalho, p, insumos_custo)
                     linhas.append({
                         "Cor": nome_cor, "Tamanho": t["tamanho"],
                         "Filamento": sum(f["gramas"] for f in fil_cor) * t["fator"],
                         "Tempo": t["tempo_usado"], "Custo": custo_v,
-                        "Sugerido": precificacao.preco_venda_direta(custo_v, margem, p),
+                        "Sugerido": precificacao.preco_venda_direta(custo_v, margem, p, embalagem),
                         "Preço": t["preco_venda"],
                     })
             with st.container(border=True):
@@ -386,7 +454,9 @@ def formulario(prefixo, atual=None):
         "tempo_impressao_h": round(tempo_h, 4), "tempo_trabalho_min": int(trabalho),
         "margem_pct": margem, "custo": round(custo, 2), "preco_venda": round(preco, 2),
         "estoque_minimo": int(minimo), "tamanho_padrao": tamanho_padrao.strip(),
-        "peso_g": int(peso_g), "embalagem_cm": embalagem_cm,
+        "peso_g": int(peso_g), "embalagem_cm": embalagem_cm, "arquivo_impressao": caminho,
+        # Insumos (gravados à parte, na aba produto_insumos)
+        "_insumos": insumos,
         # Variações (gravadas à parte, nas abas produto_filamentos e produto_tamanhos)
         "_variacoes": [{"nome": v["nome"], "filamentos": [{"filamento_codigo": f["filamento_codigo"],
                                                            "gramas": f["gramas"]} for f in v["filamentos"]]}
@@ -421,11 +491,12 @@ with aba_novo:
         if not dados["nome"]:
             st.error("Informe o nome do produto.")
         else:
-            lista_fil = dados.pop("_filamentos")
+            lista_fil, lista_ins = dados.pop("_filamentos"), dados.pop("_insumos")
             variacoes, tamanhos = dados.pop("_variacoes"), dados.pop("_tamanhos")
             banco.adicionar("produtos", {**dados, "codigo": codigo_novo, "ativo": "Sim",
                                          "criado_em": banco.agora()})
             banco.salvar_composicao(codigo_novo, lista_fil, variacoes)
+            banco.salvar_insumos_produto(codigo_novo, lista_ins)
             banco.salvar_tamanhos(codigo_novo, tamanhos)
             erro = fotos_anuncio.aplicar_alteracoes(codigo_novo, dados["nome"], pedido_fotos) \
                 if pedido_fotos["novas"] else None
@@ -457,10 +528,11 @@ with aba_editar:
             if not dados["nome"]:
                 st.error("Informe o nome do produto.")
             else:
-                lista_fil = dados.pop("_filamentos")
+                lista_fil, lista_ins = dados.pop("_filamentos"), dados.pop("_insumos")
                 variacoes, tamanhos = dados.pop("_variacoes"), dados.pop("_tamanhos")
                 banco.atualizar_linha("produtos", "codigo", atual["codigo"], {**dados, "ativo": ativo})
                 banco.salvar_composicao(atual["codigo"], lista_fil, variacoes)
+                banco.salvar_insumos_produto(atual["codigo"], lista_ins)
                 banco.salvar_tamanhos(atual["codigo"], tamanhos)
                 if pedido_fotos["remover_antiga"]:
                     banco.remover_imagem(atual["codigo"])
@@ -495,7 +567,11 @@ with aba_lista:
         tabela["custo_atual"] = tabela.apply(lambda l: precificacao.custo_do_produto(l, p), axis=1) \
             if not tabela.empty else []
         preco = tabela["preco_venda"].where(tabela["preco_venda"] > 0)
-        tabela["margem_real"] = (preco - tabela["custo_atual"] - p["embalagem"]) / preco * 100
+        embalagens = tabela["codigo"].map(lambda c: precificacao.embalagem_do_produto(c, p)) \
+            if not tabela.empty else []
+        tabela["margem_real"] = (preco - tabela["custo_atual"] - embalagens) / preco * 100
+        tabela["insumos"] = tabela["codigo"].map(banco.descricao_insumos) if not tabela.empty else []
+        tabela["pasta"] = tabela["arquivo_impressao"].map(banco.link_abrir_pasta) if not tabela.empty else []
         tabela["foto"] = tabela["codigo"].map(imagens)
         tabela["filamentos"] = tabela["codigo"].map(banco.descricao_filamentos) if not tabela.empty else []
         tabela["cores_var"] = tabela["codigo"].map(
@@ -512,8 +588,9 @@ with aba_lista:
 
         st.dataframe(
             tabela[["foto", "codigo", "nome", "categoria", "cor", "cores_var", "tamanhos_var", "filamentos",
-                    "filamento_g", "tempo_impressao_h",
-                    "custo_atual", "preco_venda", "margem_real", "fotos", "envio", "estoque_minimo", "ativo"]],
+                    "filamento_g", "insumos", "tempo_impressao_h",
+                    "custo_atual", "preco_venda", "margem_real", "pasta", "fotos", "envio", "estoque_minimo",
+                    "ativo"]],
             hide_index=True, width="stretch", row_height=60,
             column_config={
                 "foto": st.column_config.ImageColumn("Imagem", width="small"),
@@ -522,6 +599,10 @@ with aba_lista:
                 "tamanhos_var": st.column_config.TextColumn("Tamanhos", help="Tamanho padrão e variações"),
                 "filamentos": st.column_config.TextColumn("Filamentos", help="Filamento e gramas por peça"),
                 "filamento_g": st.column_config.NumberColumn("Total", format="%.0f g"),
+                "insumos": st.column_config.TextColumn("Insumos", help="Insumos e quantidade por peça"),
+                "pasta": st.column_config.LinkColumn("Arquivo", display_text="Abrir pasta",
+                                                     help="Abre a pasta do arquivo de impressão (precisa do "
+                                                          "instalador \"Abrir pasta WT3D\" no computador)"),
                 "tempo_impressao_h": st.column_config.NumberColumn("Impressão", format="%.2f h"),
                 "custo_atual": st.column_config.NumberColumn("Custo atual", format="R$ %.2f"),
                 "preco_venda": st.column_config.NumberColumn("Preço venda direta", format="R$ %.2f"),
@@ -532,6 +613,6 @@ with aba_lista:
                 "estoque_minimo": st.column_config.NumberColumn("Est. mínimo", format="%d"),
                 "ativo": "Ativo",
             })
-        st.caption("Custo, filamento e tempo da lista são os da cor padrão e do tamanho padrão. "
+        st.caption("Custo, filamento e tempo da lista são os da cor padrão e do tamanho padrão (com os insumos). "
                    "Custo atual = recalculado com os parâmetros de hoje em Configurações. "
                    "Se a margem real ficar abaixo do desejado, revise o preço em Editar produto.")
