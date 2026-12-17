@@ -116,6 +116,7 @@ COLUNAS = {
 
 # Abas que o SITE também escreve: o sistema nunca reescreve a aba inteira nem reordena o cabeçalho
 ABAS_COMPARTILHADAS = {"pedidos_site"}
+COLUNAS_LIVRES_SITE = 10     # colunas vazias sempre sobrando nas abas compartilhadas (o site cria colunas no final)
 COLUNAS_ACOMPANHAMENTO_PEDIDO = ["status_pedido", "ordens", "codigo_rastreio", "atualizado_em"]
 STATUS_PEDIDO = ["novo", "em_producao", "pronto", "enviado", "retirado", "cancelado"]
 NOMES_STATUS_PEDIDO = {"novo": "Novo", "em_producao": "Em produção", "pronto": "Pronto",
@@ -259,10 +260,13 @@ def _aba(nome):
         # Aba escrita também pelo site: só cria o cabeçalho se ele não existir e acrescenta no FINAL as
         # colunas que faltarem. Nunca reordena nem apaga colunas (o site encontra as colunas pelo nome).
         faltando = [c for c in COLUNAS[nome] if c not in cabecalho]
+        novo = cabecalho + faltando
+        # Deixa colunas LIVRES no final da grade: o site acrescenta colunas suas (ex.: email_enviado)
+        # e o Google recusa gravar fora da grade. Sem essa folga, o e-mail ao cliente não saía (16/12/2026).
+        folga = len(novo) + COLUNAS_LIVRES_SITE
+        if aba.col_count < folga:
+            aba.add_cols(folga - aba.col_count)
         if faltando:
-            novo = cabecalho + faltando
-            if aba.col_count < len(novo):
-                aba.add_cols(len(novo) - aba.col_count)
             aba.update(values=[novo], range_name="A1")
         return aba
     # Garante o cabeçalho certo na linha 1 (também atualiza abas de versões antigas)
